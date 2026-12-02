@@ -1,0 +1,70 @@
+package com.example
+
+import android.content.Context
+import android.content.Intent
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AnomahDatabase
+import com.example.data.local.BrowserRepository
+import com.example.data.prefs.UserPreferencesRepository
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+    @Test
+    fun `app name matches Anomah Tor`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appName = context.getString(R.string.app_name)
+        assertEquals("Anomah Tor", appName)
+    }
+
+    @Test
+    fun `launcher intent resolves to MainActivity`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        assertNotNull(launchIntent)
+        assertEquals(MainActivity::class.java.name, launchIntent?.component?.className)
+    }
+
+    @Test
+    fun `main activity cold starts cleanly`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN))
+            .create()
+            .start()
+            .resume()
+        val activity = controller.get()
+        assertNotNull(activity)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `room repository persists bookmarks and default shortcuts`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AnomahDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val repo = BrowserRepository(db.anomahDao(), UserPreferencesRepository(context))
+
+        repo.ensureDefaultShortcuts()
+        val shortcuts = repo.shortcuts.first()
+        assertTrue(shortcuts.any { it.url.contains(".onion") })
+
+        repo.toggleBookmark("Tor Check", "https://check.torproject.org")
+        val bookmarks = repo.bookmarks.first()
+        assertEquals(1, bookmarks.size)
+        assertEquals("Tor Check", bookmarks.first().title)
+
+        db.close()
+    }
+}

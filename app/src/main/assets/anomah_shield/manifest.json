@@ -1,0 +1,29 @@
+{
+  "manifest_version": 2,
+  "name": "Anomah Shield",
+  "version": "1.0.0",
+  "description": "Built-in ad, tracker, and fingerprint shield for Anomah Tor.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "anomah-shield@anomahtor.local"
+    }
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "nativeMessaging",
+    "geckoViewAddons",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

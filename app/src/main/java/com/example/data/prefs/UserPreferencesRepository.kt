@@ -1,0 +1,106 @@
+package com.example.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.anomahDataStore: DataStore<Preferences> by preferencesDataStore(name = "anomah_prefs")
+
+class UserPreferencesRepository(private val context: Context) {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val WALLPAPER_STYLE = stringPreferencesKey("wallpaper_style")
+        val SEARCH_ENGINE = stringPreferencesKey("search_engine")
+        val SECURITY_LEVEL = stringPreferencesKey("security_level")
+        val BRIDGE_TYPE = stringPreferencesKey("bridge_type")
+        val CUSTOM_BRIDGE_LINES = stringPreferencesKey("custom_bridge_lines")
+        val TRACKING_SHIELD = booleanPreferencesKey("tracking_shield")
+        val HTTPS_ONLY = booleanPreferencesKey("https_only")
+        val RESIST_FINGERPRINTING = booleanPreferencesKey("resist_fingerprinting")
+        val WEBRTC_LOCK = booleanPreferencesKey("webrtc_lock")
+        val DESKTOP_MODE_DEFAULT = booleanPreferencesKey("desktop_mode_default")
+        val BACKGROUND_MEDIA = booleanPreferencesKey("background_media")
+        val AUTO_CONNECT_TOR = booleanPreferencesKey("auto_connect_tor")
+    }
+
+    val preferencesFlow: Flow<UserPreferences> = context.anomahDataStore.data.map { prefs ->
+        UserPreferences(
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
+                ?: AppThemeMode.DARK,
+            wallpaperStyle = prefs[Keys.WALLPAPER_STYLE]?.let { runCatching { WallpaperStyle.valueOf(it) }.getOrNull() }
+                ?: WallpaperStyle.OBSIDIAN_MESH,
+            searchEngine = prefs[Keys.SEARCH_ENGINE]?.let { runCatching { SearchEngine.valueOf(it) }.getOrNull() }
+                ?: SearchEngine.DUCKDUCKGO,
+            securityLevel = prefs[Keys.SECURITY_LEVEL]?.let { runCatching { SecurityLevel.valueOf(it) }.getOrNull() }
+                ?: SecurityLevel.STANDARD,
+            bridgeType = prefs[Keys.BRIDGE_TYPE]?.let { runCatching { BridgeType.valueOf(it) }.getOrNull() }
+                ?: BridgeType.NONE,
+            customBridgeLines = prefs[Keys.CUSTOM_BRIDGE_LINES] ?: "",
+            trackingShieldEnabled = prefs[Keys.TRACKING_SHIELD] ?: true,
+            httpsOnlyMode = prefs[Keys.HTTPS_ONLY] ?: true,
+            resistFingerprinting = prefs[Keys.RESIST_FINGERPRINTING] ?: true,
+            webrtcLockEnabled = prefs[Keys.WEBRTC_LOCK] ?: true,
+            desktopModeDefault = prefs[Keys.DESKTOP_MODE_DEFAULT] ?: false,
+            backgroundMediaEnabled = prefs[Keys.BACKGROUND_MEDIA] ?: true,
+            autoConnectTor = prefs[Keys.AUTO_CONNECT_TOR] ?: true
+        )
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.anomahDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setWallpaperStyle(style: WallpaperStyle) {
+        context.anomahDataStore.edit { it[Keys.WALLPAPER_STYLE] = style.name }
+    }
+
+    suspend fun setSearchEngine(engine: SearchEngine) {
+        context.anomahDataStore.edit { it[Keys.SEARCH_ENGINE] = engine.name }
+    }
+
+    suspend fun setSecurityLevel(level: SecurityLevel) {
+        context.anomahDataStore.edit { it[Keys.SECURITY_LEVEL] = level.name }
+    }
+
+    suspend fun setBridgeConfig(type: BridgeType, customLines: String) {
+        context.anomahDataStore.edit {
+            it[Keys.BRIDGE_TYPE] = type.name
+            it[Keys.CUSTOM_BRIDGE_LINES] = customLines
+        }
+    }
+
+    suspend fun setTrackingShield(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.TRACKING_SHIELD] = enabled }
+    }
+
+    suspend fun setHttpsOnly(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.HTTPS_ONLY] = enabled }
+    }
+
+    suspend fun setResistFingerprinting(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.RESIST_FINGERPRINTING] = enabled }
+    }
+
+    suspend fun setWebRtcLock(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.WEBRTC_LOCK] = enabled }
+    }
+
+    suspend fun setDesktopModeDefault(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.DESKTOP_MODE_DEFAULT] = enabled }
+    }
+
+    suspend fun setBackgroundMedia(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.BACKGROUND_MEDIA] = enabled }
+    }
+
+    suspend fun setAutoConnectTor(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.AUTO_CONNECT_TOR] = enabled }
+    }
+}
