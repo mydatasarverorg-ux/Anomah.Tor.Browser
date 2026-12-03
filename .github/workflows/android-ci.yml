@@ -41,20 +41,27 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode debug keystore
+      - name: Configure Gradle command & decode debug keystore
         run: |
+          if [ -f ./gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x ./gradlew
+            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+          elif curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip; then
+            unzip -q /tmp/gradle.zip -d /tmp/gradle
+            echo "/tmp/gradle/gradle-9.3.1/bin" >> "$GITHUB_PATH"
+            echo "GRADLE_CMD=/tmp/gradle/gradle-9.3.1/bin/gradle" >> "$GITHUB_ENV"
+          else
+            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+          fi
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-          fi
 
       - name: Run JVM unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache
+        run: $GRADLE_CMD :app:testDebugUnitTest --no-daemon --no-configuration-cache
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache
+        run: $GRADLE_CMD :app:assembleDebug --no-daemon --no-configuration-cache
 
       - name: Configure Release Keystore
         env:
@@ -83,10 +90,10 @@ jobs:
           echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Build Release Split APKs (armeabi-v7a, arm64-v8a, x86_64, universal)
-        run: ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache
+        run: $GRADLE_CMD :app:assembleRelease --no-daemon --no-configuration-cache
 
       - name: Build Release App Bundle (AAB)
-        run: ./gradlew :app:bundleRelease --no-daemon --no-configuration-cache
+        run: $GRADLE_CMD :app:bundleRelease --no-daemon --no-configuration-cache
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
