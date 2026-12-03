@@ -23,3 +23,9 @@
 # Keep MediaSessionCompat
 -keep class android.support.v4.media.** { *; }
 -keep class androidx.media.** { *; }
+
+# Keep SnakeYAML used by GeckoView config loading (references desktop java.beans)
+-keep class org.yaml.snakeyaml.** { *; }
+-dontwarn org.yaml.snakeyaml.**
+-dontwarn java.beans.**
+
