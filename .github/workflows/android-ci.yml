@@ -115,11 +115,32 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Upload Release APKs
+      - name: Upload Release APK (arm64-v8a — Modern Phones)
         uses: actions/upload-artifact@v4
         with:
-          name: anomah-tor-release-apks
-          path: app/build/outputs/apk/release/*.apk
+          name: anomah-tor-arm64-release-apk
+          path: app/build/outputs/apk/release/*arm64-v8a*.apk
+          if-no-files-found: error
+
+      - name: Upload Release APK (armeabi-v7a — Older 32-bit Phones)
+        uses: actions/upload-artifact@v4
+        with:
+          name: anomah-tor-armeabi-v7a-release-apk
+          path: app/build/outputs/apk/release/*armeabi-v7a*.apk
+          if-no-files-found: error
+
+      - name: Upload Release APK (x86_64 — Emulators)
+        uses: actions/upload-artifact@v4
+        with:
+          name: anomah-tor-x86_64-release-apk
+          path: app/build/outputs/apk/release/*x86_64*.apk
+          if-no-files-found: error
+
+      - name: Upload Release APK (Universal — All Devices)
+        uses: actions/upload-artifact@v4
+        with:
+          name: anomah-tor-universal-release-apk
+          path: app/build/outputs/apk/release/*universal*.apk
           if-no-files-found: error
 
       - name: Upload Release App Bundle (AAB)
