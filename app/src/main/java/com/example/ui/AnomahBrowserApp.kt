@@ -258,6 +258,7 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                         viewModel.disconnectTor()
                     }
                 },
+                onToggleAutoConnectTor = viewModel::setAutoConnectTor,
                 onOpenBridges = { viewModel.openSheet(ActiveModalSheet.BRIDGES) },
                 onOpenCircuitViewer = { viewModel.openSheet(ActiveModalSheet.CIRCUIT_VIEWER) },
                 onSelectSecurityLevel = viewModel::setSecurityLevel,
@@ -269,6 +270,7 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                 onSelectSearchEngine = viewModel::setSearchEngine,
                 onSelectThemeMode = viewModel::setThemeMode,
                 onSelectWallpaperStyle = viewModel::setWallpaperStyle,
+                onToggleShowShortcutsOnHome = viewModel::setShowShortcutsOnHome,
                 onToggleDesktopDefault = viewModel::setDesktopModeDefault,
                 onToggleBackgroundMedia = viewModel::setBackgroundMedia,
                 onDismiss = viewModel::closeSheet

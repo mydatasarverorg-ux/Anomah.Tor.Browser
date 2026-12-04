@@ -77,5 +77,6 @@ data class UserPreferences(
     val webrtcLockEnabled: Boolean = true,
     val desktopModeDefault: Boolean = false,
     val backgroundMediaEnabled: Boolean = true,
-    val autoConnectTor: Boolean = true
+    val autoConnectTor: Boolean = true,
+    val showShortcutsOnHome: Boolean = true
 )

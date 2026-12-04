@@ -496,6 +496,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (!enabled) geckoManager.stopBackgroundMediaService()
     }
 
+    fun setAutoConnectTor(enabled: Boolean) = viewModelScope.launch {
+        repository.preferences.setAutoConnectTor(enabled)
+    }
+
+    fun setShowShortcutsOnHome(enabled: Boolean) = viewModelScope.launch {
+        repository.preferences.setShowShortcutsOnHome(enabled)
+    }
+
     fun saveBridgeConfiguration(type: BridgeType, customLines: String, reconnectNow: Boolean) {
         viewModelScope.launch {
             repository.preferences.setBridgeConfig(type, customLines)

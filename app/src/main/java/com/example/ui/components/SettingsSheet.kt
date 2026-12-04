@@ -5,37 +5,42 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -59,11 +63,13 @@ import com.example.tor.TorConnectionStatus
 import com.example.tor.TorUiState
 import com.example.ui.theme.StatusConnected
 
-private enum class SettingsSubDialog {
-    NONE,
-    SECURITY_LEVEL,
-    SEARCH_ENGINE,
-    THEME_WALLPAPER
+private enum class SettingsCategory(val title: String) {
+    HOME("Settings"),
+    TOR_NETWORK("Tor & Network"),
+    PRIVACY_SECURITY("Privacy & Security"),
+    SEARCH_BROWSING("Search & Browsing"),
+    APPEARANCE_HOME("Appearance & Homepage"),
+    PERMISSIONS("Site Permissions")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,6 +78,7 @@ fun SettingsModalSheet(
     torState: TorUiState,
     preferences: UserPreferences,
     onToggleTorConnection: () -> Unit,
+    onToggleAutoConnectTor: (Boolean) -> Unit,
     onOpenBridges: () -> Unit,
     onOpenCircuitViewer: () -> Unit,
     onSelectSecurityLevel: (SecurityLevel) -> Unit,
@@ -83,12 +90,21 @@ fun SettingsModalSheet(
     onSelectSearchEngine: (SearchEngine) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
     onSelectWallpaperStyle: (WallpaperStyle) -> Unit,
+    onToggleShowShortcutsOnHome: (Boolean) -> Unit,
     onToggleDesktopDefault: (Boolean) -> Unit,
     onToggleBackgroundMedia: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var subDialog by remember { mutableStateOf(SettingsSubDialog.NONE) }
+    var activeCategory by remember { mutableStateOf(SettingsCategory.HOME) }
+
+    BackHandler(enabled = true) {
+        if (activeCategory != SettingsCategory.HOME) {
+            activeCategory = SettingsCategory.HOME
+        } else {
+            onDismiss()
+        }
+    }
 
     val cameraGranted = ContextCompat.checkSelfPermission(
         context, Manifest.permission.CAMERA
@@ -100,392 +116,420 @@ fun SettingsModalSheet(
         context, Manifest.permission.ACCESS_COARSE_LOCATION
     ) == PackageManager.PERMISSION_GRANTED
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 620.dp)
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Text(
-                    text = "Anomah Settings",
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-            }
-
-            // 1. Tor & Network
-            item {
-                SettingsGroupCard(title = "1. TOR & NETWORK") {
-                    val torStatusValue = when (torState.status) {
-                        TorConnectionStatus.CONNECTED -> "Connected (${torState.bootstrapProgress}%)"
-                        TorConnectionStatus.BOOTSTRAPPING -> "Bootstrapping ${torState.bootstrapProgress}%"
-                        TorConnectionStatus.ERROR -> "Error"
-                        TorConnectionStatus.DISCONNECTED -> "Disconnected"
-                    }
-                    SettingsNavRow(
-                        icon = AnomahIcons.PowerSettingsNew,
-                        title = "Tor Connection Status",
-                        value = torStatusValue,
-                        onClick = onToggleTorConnection,
-                        tag = "settings_tor_status"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsNavRow(
-                        icon = AnomahIcons.Router,
-                        title = "Bridges & Proxy",
-                        value = preferences.bridgeType.displayName,
-                        onClick = onOpenBridges,
-                        tag = "settings_bridges"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsNavRow(
-                        icon = AnomahIcons.Hub,
-                        title = "Circuit Info",
-                        value = "${torState.primaryCircuit?.nodes?.size ?: 0} hops active",
-                        onClick = onOpenCircuitViewer,
-                        tag = "settings_circuit_info"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsNavRow(
-                        icon = AnomahIcons.Security,
-                        title = "Security Level",
-                        value = preferences.securityLevel.displayName,
-                        onClick = { subDialog = SettingsSubDialog.SECURITY_LEVEL },
-                        tag = "settings_security_level"
-                    )
-                }
-            }
-
-            // 2. Privacy & Shield
-            item {
-                SettingsGroupCard(title = "2. PRIVACY & SHIELD") {
-                    SettingsSwitchRow(
-                        icon = AnomahIcons.Shield,
-                        title = "Tracking & Ad Shield",
-                        subtitle = "Strict ETP + built-in tracker blocker",
-                        checked = preferences.trackingShieldEnabled,
-                        onCheckedChange = onToggleTrackingShield,
-                        tag = "settings_tracking_shield"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsSwitchRow(
-                        icon = Icons.Rounded.Lock,
-                        title = "HTTPS-Only Mode",
-                        subtitle = "Upgrade clearnet connections automatically",
-                        checked = preferences.httpsOnlyMode,
-                        onCheckedChange = onToggleHttpsOnly,
-                        tag = "settings_https_only"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsSwitchRow(
-                        icon = AnomahIcons.Fingerprint,
-                        title = "Anti-Fingerprinting (RFP)",
-                        subtitle = "Uniform timezone, viewport & canvas profile",
-                        checked = preferences.resistFingerprinting,
-                        onCheckedChange = onToggleResistFingerprinting,
-                        tag = "settings_rfp"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsSwitchRow(
-                        icon = AnomahIcons.VerifiedUser,
-                        title = "WebRTC IP Leak Lock",
-                        subtitle = "Disables peer connections (media.peerconnection)",
-                        checked = preferences.webrtcLockEnabled,
-                        onCheckedChange = onToggleWebRtcLock,
-                        tag = "settings_webrtc_lock"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsNavRow(
-                        icon = AnomahIcons.DeleteSweep,
-                        title = "Clear Session Data",
-                        value = "Cookies, cache & tabs",
-                        onClick = onRequestClearSessionData,
-                        tag = "settings_clear_data"
-                    )
-                }
-            }
-
-            // 3. General & Appearance
-            item {
-                SettingsGroupCard(title = "3. GENERAL & APPEARANCE") {
-                    SettingsNavRow(
-                        icon = Icons.Rounded.Search,
-                        title = "Search Engine",
-                        value = preferences.searchEngine.displayName,
-                        onClick = { subDialog = SettingsSubDialog.SEARCH_ENGINE },
-                        tag = "settings_search_engine"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsNavRow(
-                        icon = AnomahIcons.ColorLens,
-                        title = "Themes & Wallpapers",
-                        value = "${preferences.themeMode.displayName} • ${preferences.wallpaperStyle.displayName}",
-                        onClick = { subDialog = SettingsSubDialog.THEME_WALLPAPER },
-                        tag = "settings_themes"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    SettingsSwitchRow(
-                        icon = AnomahIcons.DesktopWindows,
-                        title = "Desktop Site Default",
-                        subtitle = "Request desktop user agent on new tabs",
-                        checked = preferences.desktopModeDefault,
-                        onCheckedChange = onToggleDesktopDefault,
-                        tag = "settings_desktop_default"
-                    )
-                }
-            }
-
-            // 4. Media & Permissions
-            item {
-                SettingsGroupCard(title = "4. MEDIA & PERMISSIONS") {
-                    SettingsSwitchRow(
-                        icon = AnomahIcons.MusicNote,
-                        title = "Background Media Controls",
-                        subtitle = "Lock-screen & notification playback controls",
-                        checked = preferences.backgroundMediaEnabled,
-                        onCheckedChange = onToggleBackgroundMedia,
-                        tag = "settings_bg_media"
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
-                    val permSummary = buildString {
-                        append("Cam: ${if (cameraGranted) "Allowed" else "Ask"}")
-                        append(" • Mic: ${if (micGranted) "Allowed" else "Ask"}")
-                        append(" • Loc: ${if (locationGranted) "Allowed" else "Ask"}")
-                    }
-                    SettingsNavRow(
-                        icon = AnomahIcons.VerifiedUser,
-                        title = "Live Site Permissions",
-                        value = permSummary,
-                        onClick = {
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                data = Uri.fromParts("package", context.packageName, null)
-                            }
-                            context.startActivity(intent)
-                        },
-                        tag = "settings_permissions"
-                    )
-                }
-            }
-
-            // 5. About
-            item {
-                SettingsGroupCard(title = "5. ABOUT") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = StatusConnected,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Anomah Tor",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Text(
-                            text = "Version MA002",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Build by Mahi Muhtasim",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
+    val torStatusValue = when (torState.status) {
+        TorConnectionStatus.CONNECTED -> "Connected (${torState.bootstrapProgress}%)"
+        TorConnectionStatus.BOOTSTRAPPING -> "Connecting (${torState.bootstrapProgress}%)"
+        TorConnectionStatus.ERROR -> "Connection Error"
+        TorConnectionStatus.DISCONNECTED -> "Disconnected"
     }
 
-    when (subDialog) {
-        SettingsSubDialog.SECURITY_LEVEL -> {
-            AlertDialog(
-                onDismissRequest = { subDialog = SettingsSubDialog.NONE },
-                title = { Text("Security Level") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SecurityLevel.entries.forEach { level ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        onSelectSecurityLevel(level)
-                                        subDialog = SettingsSubDialog.NONE
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = activeCategory.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                if (activeCategory != SettingsCategory.HOME) {
+                                    activeCategory = SettingsCategory.HOME
+                                } else {
+                                    onDismiss()
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back"
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
+                )
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    when (activeCategory) {
+                        SettingsCategory.HOME -> {
+                            item {
+                                SettingsSectionCard(title = "CONNECTION & PRIVACY") {
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.Hub,
+                                        title = "Tor & Network",
+                                        subtitle = "$torStatusValue • ${preferences.securityLevel.displayName}",
+                                        onClick = { activeCategory = SettingsCategory.TOR_NETWORK },
+                                        tag = "settings_cat_tor"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.Shield,
+                                        title = "Privacy & Security",
+                                        subtitle = buildString {
+                                            append(if (preferences.trackingShieldEnabled) "Shield On" else "Shield Off")
+                                            append(if (preferences.httpsOnlyMode) " • HTTPS-Only" else "")
+                                            append(if (preferences.webrtcLockEnabled) " • WebRTC Locked" else "")
+                                        },
+                                        onClick = { activeCategory = SettingsCategory.PRIVACY_SECURITY },
+                                        tag = "settings_cat_privacy"
+                                    )
+                                }
+                            }
+
+                            item {
+                                SettingsSectionCard(title = "BROWSING & LOOK") {
+                                    SettingsCategoryRow(
+                                        icon = Icons.Rounded.Search,
+                                        title = "Search & Browsing",
+                                        subtitle = "${preferences.searchEngine.displayName} • ${if (preferences.desktopModeDefault) "Desktop Default" else "Mobile Default"}",
+                                        onClick = { activeCategory = SettingsCategory.SEARCH_BROWSING },
+                                        tag = "settings_cat_browsing"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.ColorLens,
+                                        title = "Appearance & Homepage",
+                                        subtitle = "${preferences.themeMode.displayName} • ${preferences.wallpaperStyle.displayName}",
+                                        onClick = { activeCategory = SettingsCategory.APPEARANCE_HOME },
+                                        tag = "settings_cat_appearance"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    val permSummary = "Cam: ${if (cameraGranted) "Allowed" else "Ask"} • Mic: ${if (micGranted) "Allowed" else "Ask"}"
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.VerifiedUser,
+                                        title = "Site Permissions",
+                                        subtitle = permSummary,
+                                        onClick = { activeCategory = SettingsCategory.PERMISSIONS },
+                                        tag = "settings_cat_permissions"
+                                    )
+                                }
+                            }
+
+                            item {
+                                SettingsSectionCard(title = "ABOUT") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Info,
+                                                contentDescription = null,
+                                                tint = StatusConnected,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = "Anomah Tor",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Text(
+                                            text = "Version MA002",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "Build by Mahi Muhtasim",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = preferences.securityLevel == level,
-                                    onClick = {
-                                        onSelectSecurityLevel(level)
-                                        subDialog = SettingsSubDialog.NONE
+                                }
+                            }
+                        }
+
+                        SettingsCategory.TOR_NETWORK -> {
+                            item {
+                                SettingsSectionCard(title = "TOR DAEMON") {
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.PowerSettingsNew,
+                                        title = if (torState.status == TorConnectionStatus.DISCONNECTED ||
+                                            torState.status == TorConnectionStatus.ERROR
+                                        ) {
+                                            "Connect to Tor"
+                                        } else {
+                                            "Disconnect Tor"
+                                        },
+                                        subtitle = torStatusValue,
+                                        onClick = onToggleTorConnection,
+                                        tag = "settings_tor_status"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.PowerSettingsNew,
+                                        title = "Auto-Connect on Launch",
+                                        subtitle = "Start Tor automatically when opening Anomah Tor",
+                                        checked = preferences.autoConnectTor,
+                                        onCheckedChange = onToggleAutoConnectTor,
+                                        tag = "settings_auto_connect"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.Router,
+                                        title = "Bridges & Proxy",
+                                        subtitle = preferences.bridgeType.displayName,
+                                        onClick = onOpenBridges,
+                                        tag = "settings_bridges"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.Hub,
+                                        title = "Circuit Info",
+                                        subtitle = "${torState.primaryCircuit?.nodes?.size ?: 0} relays in active circuit",
+                                        onClick = onOpenCircuitViewer,
+                                        tag = "settings_circuit_info"
+                                    )
+                                }
+                            }
+
+                            item {
+                                SettingsSectionCard(title = "SECURITY LEVEL") {
+                                    SecurityLevel.entries.forEachIndexed { index, level ->
+                                        if (index > 0) {
+                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
+                                        SettingsRadioRow(
+                                            title = level.displayName,
+                                            subtitle = level.summary,
+                                            selected = preferences.securityLevel == level,
+                                            onClick = { onSelectSecurityLevel(level) },
+                                            tag = "settings_security_${level.name.lowercase()}"
+                                        )
                                     }
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Column {
-                                    Text(level.displayName, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        level.summary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            }
+                        }
+
+                        SettingsCategory.PRIVACY_SECURITY -> {
+                            item {
+                                SettingsSectionCard(title = "TRACKING & LEAK PROTECTION") {
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.Shield,
+                                        title = "Tracking & Ad Shield",
+                                        subtitle = "Strict Enhanced Tracking Protection and blocker",
+                                        checked = preferences.trackingShieldEnabled,
+                                        onCheckedChange = onToggleTrackingShield,
+                                        tag = "settings_tracking_shield"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsSwitchRow(
+                                        icon = Icons.Rounded.Lock,
+                                        title = "HTTPS-Only Mode",
+                                        subtitle = "Automatically upgrade clearnet sites to HTTPS",
+                                        checked = preferences.httpsOnlyMode,
+                                        onCheckedChange = onToggleHttpsOnly,
+                                        tag = "settings_https_only"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.Fingerprint,
+                                        title = "Anti-Fingerprinting (RFP)",
+                                        subtitle = "Standardize viewport, timezone and canvas output",
+                                        checked = preferences.resistFingerprinting,
+                                        onCheckedChange = onToggleResistFingerprinting,
+                                        tag = "settings_rfp"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.VerifiedUser,
+                                        title = "WebRTC IP Leak Lock",
+                                        subtitle = "Disable RTCPeerConnection to prevent IP leaks",
+                                        checked = preferences.webrtcLockEnabled,
+                                        onCheckedChange = onToggleWebRtcLock,
+                                        tag = "settings_webrtc_lock"
+                                    )
+                                }
+                            }
+
+                            item {
+                                SettingsSectionCard(title = "SESSION DATA") {
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.DeleteSweep,
+                                        title = "Clear Session Data",
+                                        subtitle = "Close private tabs and wipe cookies, cache & storage",
+                                        onClick = onRequestClearSessionData,
+                                        tag = "settings_clear_data"
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsCategory.SEARCH_BROWSING -> {
+                            item {
+                                SettingsSectionCard(title = "DEFAULT SEARCH ENGINE") {
+                                    SearchEngine.entries.forEachIndexed { index, engine ->
+                                        if (index > 0) {
+                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
+                                        SettingsRadioRow(
+                                            title = engine.displayName,
+                                            subtitle = engine.host,
+                                            selected = preferences.searchEngine == engine,
+                                            onClick = { onSelectSearchEngine(engine) },
+                                            tag = "settings_engine_${engine.name.lowercase()}"
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                SettingsSectionCard(title = "VIEWPORT & MEDIA") {
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.DesktopWindows,
+                                        title = "Desktop Site by Default",
+                                        subtitle = "Open new tabs using desktop layout and user agent",
+                                        checked = preferences.desktopModeDefault,
+                                        onCheckedChange = onToggleDesktopDefault,
+                                        tag = "settings_desktop_default"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.MusicNote,
+                                        title = "Background Media Controls",
+                                        subtitle = "Allow playback controls from notification shade",
+                                        checked = preferences.backgroundMediaEnabled,
+                                        onCheckedChange = onToggleBackgroundMedia,
+                                        tag = "settings_bg_media"
+                                    )
+                                }
+                            }
+                        }
+
+                        SettingsCategory.APPEARANCE_HOME -> {
+                            item {
+                                SettingsSectionCard(title = "HOMEPAGE") {
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.Public,
+                                        title = "Show Homepage Shortcuts",
+                                        subtitle = "Display quick shortcut grid on the New Tab page",
+                                        checked = preferences.showShortcutsOnHome,
+                                        onCheckedChange = onToggleShowShortcutsOnHome,
+                                        tag = "settings_show_shortcuts"
+                                    )
+                                }
+                            }
+
+                            item {
+                                SettingsSectionCard(title = "APP THEME") {
+                                    AppThemeMode.entries.forEachIndexed { index, mode ->
+                                        if (index > 0) {
+                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
+                                        SettingsRadioRow(
+                                            title = mode.displayName,
+                                            subtitle = null,
+                                            selected = preferences.themeMode == mode,
+                                            onClick = { onSelectThemeMode(mode) },
+                                            tag = "settings_theme_${mode.name.lowercase()}"
+                                        )
+                                    }
+                                }
+                            }
+
+                            item {
+                                SettingsSectionCard(title = "NEW TAB BACKGROUND") {
+                                    WallpaperStyle.entries.forEachIndexed { index, wp ->
+                                        if (index > 0) {
+                                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
+                                        SettingsRadioRow(
+                                            title = wp.displayName,
+                                            subtitle = null,
+                                            selected = preferences.wallpaperStyle == wp,
+                                            onClick = { onSelectWallpaperStyle(wp) },
+                                            tag = "settings_wallpaper_${wp.name.lowercase()}"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsCategory.PERMISSIONS -> {
+                            item {
+                                SettingsSectionCard(title = "HARDWARE ACCESS") {
+                                    SettingsInfoRow(
+                                        title = "Camera",
+                                        value = if (cameraGranted) "Allowed when requested by site" else "Blocked / Ask each time"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsInfoRow(
+                                        title = "Microphone",
+                                        value = if (micGranted) "Allowed when requested by site" else "Blocked / Ask each time"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsInfoRow(
+                                        title = "Approximate Location",
+                                        value = if (locationGranted) "Allowed when requested by site" else "Blocked / Ask each time"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsCategoryRow(
+                                        icon = AnomahIcons.VerifiedUser,
+                                        title = "Manage in Android Settings",
+                                        subtitle = "Revoke or adjust system app permissions",
+                                        onClick = {
+                                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                data = Uri.fromParts("package", context.packageName, null)
+                                            }
+                                            context.startActivity(intent)
+                                        },
+                                        tag = "settings_permissions"
                                     )
                                 }
                             }
                         }
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { subDialog = SettingsSubDialog.NONE }) { Text("Close") }
                 }
-            )
+            }
         }
-        SettingsSubDialog.SEARCH_ENGINE -> {
-            AlertDialog(
-                onDismissRequest = { subDialog = SettingsSubDialog.NONE },
-                title = { Text("Default Search Engine") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SearchEngine.entries.forEach { engine ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        onSelectSearchEngine(engine)
-                                        subDialog = SettingsSubDialog.NONE
-                                    }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = preferences.searchEngine == engine,
-                                    onClick = {
-                                        onSelectSearchEngine(engine)
-                                        subDialog = SettingsSubDialog.NONE
-                                    }
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Column {
-                                    Text(engine.displayName, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        engine.host,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { subDialog = SettingsSubDialog.NONE }) { Text("Close") }
-                }
-            )
-        }
-        SettingsSubDialog.THEME_WALLPAPER -> {
-            AlertDialog(
-                onDismissRequest = { subDialog = SettingsSubDialog.NONE },
-                title = { Text("Themes & Wallpapers") },
-                text = {
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 420.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        item {
-                            Text(
-                                text = "APP THEME",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        items(AppThemeMode.entries.size) { index ->
-                            val mode = AppThemeMode.entries[index]
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSelectThemeMode(mode) }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = preferences.themeMode == mode,
-                                    onClick = { onSelectThemeMode(mode) }
-                                )
-                                Text(mode.displayName, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                        item {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "NEW TAB WALLPAPER",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        items(WallpaperStyle.entries.size) { index ->
-                            val wp = WallpaperStyle.entries[index]
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSelectWallpaperStyle(wp) }
-                                    .padding(vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = preferences.wallpaperStyle == wp,
-                                    onClick = { onSelectWallpaperStyle(wp) }
-                                )
-                                Text(wp.displayName, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { subDialog = SettingsSubDialog.NONE }) { Text("Done") }
-                }
-            )
-        }
-        SettingsSubDialog.NONE -> Unit
     }
 }
 
 @Composable
-private fun SettingsGroupCard(
+private fun SettingsSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 6.dp)
+            modifier = Modifier.padding(horizontal = 8.dp)
         )
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column { content() }
@@ -494,10 +538,10 @@ private fun SettingsGroupCard(
 }
 
 @Composable
-private fun SettingsNavRow(
+private fun SettingsCategoryRow(
     icon: ImageVector,
     title: String,
-    value: String,
+    subtitle: String,
     onClick: () -> Unit,
     tag: String
 ) {
@@ -506,7 +550,7 @@ private fun SettingsNavRow(
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -514,13 +558,14 @@ private fun SettingsNavRow(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(22.dp)
         )
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = value,
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -547,7 +592,7 @@ private fun SettingsSwitchRow(
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -555,20 +600,78 @@ private fun SettingsSwitchRow(
             imageVector = icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(22.dp)
         )
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        Spacer(modifier = Modifier.width(8.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange
+        )
+    }
+}
+
+@Composable
+private fun SettingsRadioRow(
+    title: String,
+    subtitle: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = onClick
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsInfoRow(
+    title: String,
+    value: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Text(text = title, style = MaterialTheme.typography.titleSmall)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

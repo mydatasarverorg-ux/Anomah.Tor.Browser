@@ -28,6 +28,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DESKTOP_MODE_DEFAULT = booleanPreferencesKey("desktop_mode_default")
         val BACKGROUND_MEDIA = booleanPreferencesKey("background_media")
         val AUTO_CONNECT_TOR = booleanPreferencesKey("auto_connect_tor")
+        val SHOW_SHORTCUTS_ON_HOME = booleanPreferencesKey("show_shortcuts_on_home")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.anomahDataStore.data.map { prefs ->
@@ -49,7 +50,8 @@ class UserPreferencesRepository(private val context: Context) {
             webrtcLockEnabled = prefs[Keys.WEBRTC_LOCK] ?: true,
             desktopModeDefault = prefs[Keys.DESKTOP_MODE_DEFAULT] ?: false,
             backgroundMediaEnabled = prefs[Keys.BACKGROUND_MEDIA] ?: true,
-            autoConnectTor = prefs[Keys.AUTO_CONNECT_TOR] ?: true
+            autoConnectTor = prefs[Keys.AUTO_CONNECT_TOR] ?: true,
+            showShortcutsOnHome = prefs[Keys.SHOW_SHORTCUTS_ON_HOME] ?: true
         )
     }
 
@@ -102,5 +104,9 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setAutoConnectTor(enabled: Boolean) {
         context.anomahDataStore.edit { it[Keys.AUTO_CONNECT_TOR] = enabled }
+    }
+
+    suspend fun setShowShortcutsOnHome(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.SHOW_SHORTCUTS_ON_HOME] = enabled }
     }
 }
