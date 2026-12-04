@@ -29,6 +29,7 @@ class UserPreferencesRepository(private val context: Context) {
         val BACKGROUND_MEDIA = booleanPreferencesKey("background_media")
         val AUTO_CONNECT_TOR = booleanPreferencesKey("auto_connect_tor")
         val SHOW_SHORTCUTS_ON_HOME = booleanPreferencesKey("show_shortcuts_on_home")
+        val AGGRESSIVE_AD_BLOCK = booleanPreferencesKey("aggressive_ad_block")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.anomahDataStore.data.map { prefs ->
@@ -51,7 +52,8 @@ class UserPreferencesRepository(private val context: Context) {
             desktopModeDefault = prefs[Keys.DESKTOP_MODE_DEFAULT] ?: false,
             backgroundMediaEnabled = prefs[Keys.BACKGROUND_MEDIA] ?: true,
             autoConnectTor = prefs[Keys.AUTO_CONNECT_TOR] ?: true,
-            showShortcutsOnHome = prefs[Keys.SHOW_SHORTCUTS_ON_HOME] ?: true
+            showShortcutsOnHome = prefs[Keys.SHOW_SHORTCUTS_ON_HOME] ?: true,
+            aggressiveAdBlock = prefs[Keys.AGGRESSIVE_AD_BLOCK] ?: true
         )
     }
 
@@ -108,5 +110,9 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setShowShortcutsOnHome(enabled: Boolean) {
         context.anomahDataStore.edit { it[Keys.SHOW_SHORTCUTS_ON_HOME] = enabled }
+    }
+
+    suspend fun setAggressiveAdBlock(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.AGGRESSIVE_AD_BLOCK] = enabled }
     }
 }

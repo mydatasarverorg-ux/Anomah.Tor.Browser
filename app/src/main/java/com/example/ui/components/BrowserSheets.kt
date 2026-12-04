@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -666,3 +667,218 @@ fun AddShortcutDialog(
         }
     )
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ShieldPanelModalSheet(
+    tab: BrowserTabState,
+    shieldEnabled: Boolean,
+    aggressiveAdBlock: Boolean,
+    onToggleShield: (Boolean) -> Unit,
+    onToggleAggressiveAdBlock: (Boolean) -> Unit,
+    onOpenPrivacySettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val hostLabel = remember(tab.url, tab.securityHost, tab.isHome) {
+        when {
+            tab.isHome -> "Anomah Home"
+            tab.securityHost.isNotBlank() -> tab.securityHost
+            else -> runCatching { android.net.Uri.parse(tab.url).host }.getOrNull() ?: "Current Page"
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp)
+                .testTag("shield_panel_sheet"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (shieldEnabled) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = AnomahIcons.Shield,
+                                contentDescription = null,
+                                tint = if (shieldEnabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "Anomah Shield",
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = hostLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (shieldEnabled) {
+                        StatusConnected.copy(alpha = 0.16f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    }
+                ) {
+                    Text(
+                        text = "${tab.blockedTrackersCount} blocked",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (shieldEnabled) StatusConnected else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable { onToggleShield(!shieldEnabled) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("shield_panel_main_toggle"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Tracking & Ad Shield", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Strict ETP + offline tracker & ad domain blocking",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(checked = shieldEnabled, onCheckedChange = onToggleShield)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable(enabled = shieldEnabled) {
+                                onToggleAggressiveAdBlock(!aggressiveAdBlock)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("shield_panel_aggressive_toggle"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Aggressive Ad & Pop-up Blocker", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Hide banner slots, block pop-unders, video ads & UTM tracking",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = shieldEnabled && aggressiveAdBlock,
+                            onCheckedChange = onToggleAggressiveAdBlock,
+                            enabled = shieldEnabled
+                        )
+                    }
+                }
+            }
+
+            if (tab.recentBlockedHosts.isNotEmpty()) {
+                Text(
+                    text = "RECENTLY BLOCKED ON THIS TAB",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 170.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(tab.recentBlockedHosts) { host ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AnomahIcons.Security,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = host,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = if (shieldEnabled) {
+                        "No ads or trackers detected on this tab yet."
+                    } else {
+                        "Anomah Shield is turned off."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            OutlinedButton(
+                onClick = onOpenPrivacySettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .testTag("shield_panel_settings_button")
+            ) {
+                Text("All Privacy & Security Settings")
+            }
+        }
+    }
+}
+

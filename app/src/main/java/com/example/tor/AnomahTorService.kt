@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 class AnomahTorService : Service() {
@@ -38,15 +39,25 @@ class AnomahTorService : Service() {
         )
         val torManager = (application as AnomahApplication).torManager
         serviceScope.launch {
-            torManager.torState.collectLatest { state ->
-                if (state.status == TorConnectionStatus.DISCONNECTED) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                } else {
-                    val manager = getSystemService(NotificationManager::class.java)
-                    manager?.notify(NOTIFICATION_ID, buildNotification(state))
+            torManager.torState
+                .distinctUntilChanged { old, new ->
+                    old.status == new.status &&
+                        old.bootstrapProgress == new.bootstrapProgress &&
+                        old.bootstrapSummary == new.bootstrapSummary &&
+                        old.socksPort == new.socksPort &&
+                        (old.primaryCircuit?.nodes?.size ?: 0) == (new.primaryCircuit?.nodes?.size ?: 0)
                 }
-            }
+                .collectLatest { state ->
+                    if (state.status == TorConnectionStatus.DISCONNECTED) {
+                        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                        stopSelf()
+                    } else {
+                        runCatching {
+                            val manager = getSystemService(NotificationManager::class.java)
+                            manager?.notify(NOTIFICATION_ID, buildNotification(state))
+                        }
+                    }
+                }
         }
     }
 
@@ -73,14 +84,16 @@ class AnomahTorService : Service() {
     }
 
     private fun startForegroundCompat(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
         }
     }
 

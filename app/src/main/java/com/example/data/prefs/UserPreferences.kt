@@ -78,5 +78,6 @@ data class UserPreferences(
     val desktopModeDefault: Boolean = false,
     val backgroundMediaEnabled: Boolean = true,
     val autoConnectTor: Boolean = true,
-    val showShortcutsOnHome: Boolean = true
+    val showShortcutsOnHome: Boolean = true,
+    val aggressiveAdBlock: Boolean = true
 )

@@ -59,7 +59,8 @@ enum class ActiveModalSheet {
     SETTINGS,
     DOWNLOADS,
     BRIDGES,
-    ADD_SHORTCUT
+    ADD_SHORTCUT,
+    SHIELD
 }
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
@@ -133,9 +134,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var pendingUrlOnTorReady: String? = null
 
     init {
-        geckoManager.onTrackerBlocked = { _ ->
+        geckoManager.onTrackerBlocked = { host ->
             val currentId = _activeTabId.value
-            updateTab(currentId) { it.copy(blockedTrackersCount = it.blockedTrackersCount + 1) }
+            recordBlockedHost(currentId, host)
         }
 
         // Auto-bootstrap Tor on startup if enabled
@@ -171,7 +172,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun connectTor() {
         val prefs = preferences.value
-        torManager.connect(prefs.bridgeType, prefs.customBridgeLines)
+        val forceClean = torState.value.status == TorConnectionStatus.ERROR
+        torManager.connect(
+            bridgeType = prefs.bridgeType,
+            customLines = prefs.customBridgeLines,
+            forceResetCache = forceClean
+        )
     }
 
     fun disconnectTor() {
@@ -208,7 +214,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 url = url,
                 isOnion = url.contains(".onion", ignoreCase = true),
                 isLoading = true,
-                progress = 10
+                progress = 10,
+                blockedTrackersCount = 0,
+                recentBlockedHosts = emptyList()
             )
         }
         session.loadUri(url)
@@ -221,7 +229,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 isHome = true,
                 isLoading = false,
                 progress = 0,
-                title = "New Private Tab"
+                title = "New Private Tab",
+                blockedTrackersCount = 0,
+                recentBlockedHosts = emptyList()
             )
         }
         hideFindInPage()
@@ -251,7 +261,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val tab = activeTab.value
         val session = sessionMap[tab.id] ?: return
         if (tab.isLoading) {
-            session.stop()
+            runCatching { session.stop() }
             updateTab(tab.id) { it.copy(isLoading = false, progress = 0) }
         } else if (!tab.isHome && tab.url.isNotBlank()) {
             if (torState.value.status != TorConnectionStatus.CONNECTED) {
@@ -259,7 +269,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 connectTor()
                 return
             }
-            session.reload()
+            if (session.isOpen) {
+                runCatching { session.reload() }
+            } else {
+                loadUrlInActiveTab(tab.url)
+            }
         }
     }
 
@@ -326,18 +340,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val nextDesktop = !tab.desktopMode
         updateTab(tab.id) { it.copy(desktopMode = nextDesktop) }
         val session = sessionMap[tab.id] ?: return
-        session.settings.userAgentMode = if (nextDesktop) {
-            GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
-        } else {
-            GeckoSessionSettings.USER_AGENT_MODE_MOBILE
-        }
-        session.settings.viewportMode = if (nextDesktop) {
-            GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
-        } else {
-            GeckoSessionSettings.VIEWPORT_MODE_MOBILE
-        }
-        if (!tab.isHome) {
-            session.reload()
+        runCatching {
+            session.settings.userAgentMode = if (nextDesktop) {
+                GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+            } else {
+                GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+            }
+            session.settings.viewportMode = if (nextDesktop) {
+                GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+            } else {
+                GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+            }
+            if (!tab.isHome && session.isOpen) {
+                session.reload()
+            }
         }
         _statusBanner.value = if (nextDesktop) "Desktop Site enabled" else "Mobile Site enabled"
     }
@@ -469,6 +485,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setTrackingShield(enabled: Boolean) = viewModelScope.launch {
         repository.preferences.setTrackingShield(enabled)
+        syncGeckoSettings()
+    }
+
+    fun setAggressiveAdBlock(enabled: Boolean) = viewModelScope.launch {
+        if (enabled && !preferences.value.trackingShieldEnabled) {
+            repository.preferences.setTrackingShield(true)
+        }
+        repository.preferences.setAggressiveAdBlock(enabled)
         syncGeckoSettings()
     }
 
@@ -667,6 +691,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
                 handleTorDownload(response)
             }
+
+            override fun onCrash(session: GeckoSession) {
+                handleSessionProcessCrash(tabId, "Video/page process recovered — reloading")
+            }
+
+            override fun onKill(session: GeckoSession) {
+                handleSessionProcessCrash(tabId, "Tab reloaded after system memory cleanup")
+            }
         }
 
         session.contentBlockingDelegate = object : ContentBlocking.Delegate {
@@ -674,7 +706,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 session: GeckoSession,
                 event: ContentBlocking.BlockEvent
             ) {
-                updateTab(tabId) { it.copy(blockedTrackersCount = it.blockedTrackersCount + 1) }
+                val host = runCatching { Uri.parse(event.uri).host ?: event.uri }.getOrDefault("tracker")
+                recordBlockedHost(tabId, host)
             }
         }
 
@@ -856,6 +889,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun recordBlockedHost(tabId: String, rawHost: String) {
+        val cleaned = rawHost.trim().ifBlank { "tracker" }
+        updateTab(tabId) { tab ->
+            val updatedHosts = (listOf(cleaned) + tab.recentBlockedHosts.filterNot { it == cleaned }).take(10)
+            tab.copy(
+                blockedTrackersCount = tab.blockedTrackersCount + 1,
+                recentBlockedHosts = updatedHosts
+            )
+        }
+    }
+
     private fun updateTab(tabId: String, transform: (BrowserTabState) -> BrowserTabState) {
         _tabs.update { list ->
             list.map { if (it.id == tabId) transform(it) else it }
@@ -877,6 +921,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         } else {
             val encoded = URLEncoder.encode(input, "UTF-8")
             engine.searchUrlTemplate.replace("%s", encoded)
+        }
+    }
+
+    private fun handleSessionProcessCrash(tabId: String, bannerMessage: String) {
+        val dead = sessionMap.remove(tabId)
+        runCatching { dead?.close() }
+        geckoManager.stopBackgroundMediaService()
+
+        val tab = _tabs.value.firstOrNull { it.id == tabId }
+        updateTab(tabId) {
+            it.copy(
+                isLoading = false,
+                isFullscreen = false,
+                progress = 0
+            )
+        }
+
+        if (tabId == _activeTabId.value) {
+            if (tab != null && !tab.isHome && tab.url.isNotBlank() &&
+                torState.value.status == TorConnectionStatus.CONNECTED
+            ) {
+                val fresh = getOrCreateSessionForTab(tabId)
+                _activeGeckoSession.value = fresh
+                runCatching { fresh.loadUri(tab.url) }
+            } else {
+                _activeGeckoSession.value = null
+            }
+            _statusBanner.value = bannerMessage
         }
     }
 

@@ -83,6 +83,7 @@ fun SettingsModalSheet(
     onOpenCircuitViewer: () -> Unit,
     onSelectSecurityLevel: (SecurityLevel) -> Unit,
     onToggleTrackingShield: (Boolean) -> Unit,
+    onToggleAggressiveAdBlock: (Boolean) -> Unit,
     onToggleHttpsOnly: (Boolean) -> Unit,
     onToggleResistFingerprinting: (Boolean) -> Unit,
     onToggleWebRtcLock: (Boolean) -> Unit,
@@ -192,6 +193,9 @@ fun SettingsModalSheet(
                                         title = "Privacy & Security",
                                         subtitle = buildString {
                                             append(if (preferences.trackingShieldEnabled) "Shield On" else "Shield Off")
+                                            if (preferences.trackingShieldEnabled && preferences.aggressiveAdBlock) {
+                                                append(" • Ad-Block")
+                                            }
                                             append(if (preferences.httpsOnlyMode) " • HTTPS-Only" else "")
                                             append(if (preferences.webrtcLockEnabled) " • WebRTC Locked" else "")
                                         },
@@ -255,7 +259,7 @@ fun SettingsModalSheet(
                                             )
                                         }
                                         Text(
-                                            text = "Version MA002",
+                                            text = "Version MA003",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -337,10 +341,19 @@ fun SettingsModalSheet(
                                     SettingsSwitchRow(
                                         icon = AnomahIcons.Shield,
                                         title = "Tracking & Ad Shield",
-                                        subtitle = "Strict Enhanced Tracking Protection and blocker",
+                                        subtitle = "Strict Enhanced Tracking Protection and offline filter",
                                         checked = preferences.trackingShieldEnabled,
                                         onCheckedChange = onToggleTrackingShield,
                                         tag = "settings_tracking_shield"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.Security,
+                                        title = "Aggressive Ad & Pop-up Blocker",
+                                        subtitle = "Block banner slots, pop-unders, video ads & UTM params",
+                                        checked = preferences.trackingShieldEnabled && preferences.aggressiveAdBlock,
+                                        onCheckedChange = onToggleAggressiveAdBlock,
+                                        tag = "settings_aggressive_adblock"
                                     )
                                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                     SettingsSwitchRow(

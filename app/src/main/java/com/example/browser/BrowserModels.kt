@@ -16,6 +16,7 @@ data class BrowserTabState(
     val isOnion: Boolean = false,
     val securityHost: String = "",
     val blockedTrackersCount: Int = 0,
+    val recentBlockedHosts: List<String> = emptyList(),
     val desktopMode: Boolean = false,
     val isFullscreen: Boolean = false
 )

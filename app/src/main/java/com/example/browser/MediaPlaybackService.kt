@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import com.example.MainActivity
@@ -21,6 +22,9 @@ import org.mozilla.geckoview.MediaSession
 class MediaPlaybackService : Service() {
 
     private var mediaSessionCompat: MediaSessionCompat? = null
+    private var lastTitle: String = "Anomah Tor Media"
+    private var lastArtist: String = "Private Tor Session"
+    private var lastIsPlaying: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -28,38 +32,61 @@ class MediaPlaybackService : Service() {
         mediaSessionCompat = MediaSessionCompat(this, "AnomahTorMedia").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
-                    activeGeckoMediaSession?.play()
+                    runCatching { activeGeckoMediaSession?.play() }
                 }
 
                 override fun onPause() {
-                    activeGeckoMediaSession?.pause()
+                    runCatching { activeGeckoMediaSession?.pause() }
                 }
 
                 override fun onStop() {
-                    activeGeckoMediaSession?.stop()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    runCatching { activeGeckoMediaSession?.stop() }
+                    stopForegroundSafely()
                     stopSelf()
                 }
             })
             isActive = true
         }
+        // Satisfy Android's startForegroundService 5-second contract immediately
+        if (!updateSessionAndNotification(lastTitle, lastArtist, lastIsPlaying)) {
+            stopSelf()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_PLAY -> activeGeckoMediaSession?.play()
-            ACTION_PAUSE -> activeGeckoMediaSession?.pause()
+            ACTION_PLAY -> {
+                runCatching { activeGeckoMediaSession?.play() }
+                lastIsPlaying = true
+                if (!updateSessionAndNotification(lastTitle, lastArtist, true)) {
+                    stopSelf()
+                }
+            }
+            ACTION_PAUSE -> {
+                runCatching { activeGeckoMediaSession?.pause() }
+                lastIsPlaying = false
+                if (!updateSessionAndNotification(lastTitle, lastArtist, false)) {
+                    stopSelf()
+                }
+            }
             ACTION_STOP -> {
-                activeGeckoMediaSession?.stop()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { activeGeckoMediaSession?.stop() }
+                stopForegroundSafely()
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_UPDATE -> {
-                val title = intent.getStringExtra(EXTRA_TITLE) ?: "Anomah Tor Media"
-                val artist = intent.getStringExtra(EXTRA_ARTIST) ?: "Private Tor Session"
-                val isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false)
-                updateSessionAndNotification(title, artist, isPlaying)
+                lastTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "Anomah Tor Media"
+                lastArtist = intent.getStringExtra(EXTRA_ARTIST)?.takeIf { it.isNotBlank() } ?: "Private Tor Session"
+                lastIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false)
+                if (!updateSessionAndNotification(lastTitle, lastArtist, lastIsPlaying)) {
+                    stopSelf()
+                }
+            }
+            else -> {
+                if (!updateSessionAndNotification(lastTitle, lastArtist, lastIsPlaying)) {
+                    stopSelf()
+                }
             }
         }
         return START_NOT_STICKY
@@ -68,48 +95,63 @@ class MediaPlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        mediaSessionCompat?.isActive = false
-        mediaSessionCompat?.release()
+        runCatching {
+            mediaSessionCompat?.isActive = false
+            mediaSessionCompat?.release()
+        }
         mediaSessionCompat = null
         super.onDestroy()
     }
 
-    private fun updateSessionAndNotification(title: String, artist: String, isPlaying: Boolean) {
-        val compat = mediaSessionCompat ?: return
+    private fun updateSessionAndNotification(title: String, artist: String, isPlaying: Boolean): Boolean {
+        val compat = mediaSessionCompat ?: return false
 
-        compat.setMetadata(
-            MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
-                .build()
-        )
+        runCatching {
+            compat.setMetadata(
+                MediaMetadataCompat.Builder()
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
+                    .build()
+            )
 
-        val stateCode = if (isPlaying) {
-            PlaybackStateCompat.STATE_PLAYING
-        } else {
-            PlaybackStateCompat.STATE_PAUSED
+            val stateCode = if (isPlaying) {
+                PlaybackStateCompat.STATE_PLAYING
+            } else {
+                PlaybackStateCompat.STATE_PAUSED
+            }
+            compat.setPlaybackState(
+                PlaybackStateCompat.Builder()
+                    .setActions(
+                        PlaybackStateCompat.ACTION_PLAY or
+                            PlaybackStateCompat.ACTION_PAUSE or
+                            PlaybackStateCompat.ACTION_STOP or
+                            PlaybackStateCompat.ACTION_PLAY_PAUSE
+                    )
+                    .setState(stateCode, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+                    .build()
+            )
         }
-        compat.setPlaybackState(
-            PlaybackStateCompat.Builder()
-                .setActions(
-                    PlaybackStateCompat.ACTION_PLAY or
-                        PlaybackStateCompat.ACTION_PAUSE or
-                        PlaybackStateCompat.ACTION_STOP or
-                        PlaybackStateCompat.ACTION_PLAY_PAUSE
-                )
-                .setState(stateCode, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
-                .build()
-        )
 
         val notification = buildMediaNotification(compat, title, artist, isPlaying)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        }.onFailure { err ->
+            Log.w(TAG, "Unable to enter foreground for media playback: ${err.message}")
+        }.getOrDefault(false)
+    }
+
+    private fun stopForegroundSafely() {
+        runCatching {
+            stopForeground(STOP_FOREGROUND_REMOVE)
         }
     }
 
@@ -179,6 +221,7 @@ class MediaPlaybackService : Service() {
     }
 
     companion object {
+        private const val TAG = "MediaPlaybackService"
         const val CHANNEL_ID = "anomah_media_playback"
         const val NOTIFICATION_ID = 4202
         const val ACTION_UPDATE = "com.example.browser.MEDIA_UPDATE"

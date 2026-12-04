@@ -27,6 +27,12 @@ class GeckoEngineManager(private val context: Context) {
 
     private var lastSocksPort: Int = 9050
 
+    @Volatile
+    private var lastShieldEnabled: Boolean = true
+
+    @Volatile
+    private var lastAggressiveAdBlock: Boolean = true
+
     var onTrackerBlocked: ((host: String) -> Unit)? = null
 
     @Synchronized
@@ -51,7 +57,7 @@ class GeckoEngineManager(private val context: Context) {
 
         val runtime = GeckoRuntime.create(context.applicationContext, settings)
         geckoRuntime = runtime
-        installBuiltInShieldExtension(runtime, prefs.trackingShieldEnabled)
+        installBuiltInShieldExtension(runtime, prefs.trackingShieldEnabled, prefs.aggressiveAdBlock)
         return runtime
     }
 
@@ -73,13 +79,19 @@ class GeckoEngineManager(private val context: Context) {
 
         // Update YAML for next cold runtime start as well
         writeGeckoConfigYaml(prefs, lastSocksPort)
-        updateShieldExtensionEnabled(prefs.trackingShieldEnabled)
+        updateShieldConfig(prefs.trackingShieldEnabled, prefs.aggressiveAdBlock)
     }
 
-    fun updateShieldExtensionEnabled(enabled: Boolean) {
+    fun updateShieldConfig(shieldEnabled: Boolean, aggressiveAdBlock: Boolean) {
+        lastShieldEnabled = shieldEnabled
+        lastAggressiveAdBlock = aggressiveAdBlock
         val port = shieldPort ?: return
         runCatching {
-            port.postMessage(JSONObject().put("shieldEnabled", enabled))
+            port.postMessage(
+                JSONObject()
+                    .put("shieldEnabled", shieldEnabled)
+                    .put("aggressiveAdBlock", aggressiveAdBlock)
+            )
         }
     }
 
@@ -132,18 +144,18 @@ class GeckoEngineManager(private val context: Context) {
             private var currentTitle = "Anomah Tor Media"
             private var currentArtist = "Tor Private Session"
             private var currentlyPlaying = false
+            private var serviceStarted = false
 
             override fun onActivated(session: GeckoSession, mediaSession: MediaSession) {
                 MediaPlaybackService.activeGeckoMediaSession = mediaSession
                 currentTitle = getPageTitle().ifBlank { "Anomah Tor Media" }
                 currentArtist = getPageHost().ifBlank { "Tor Private Session" }
-                if (isBackgroundMediaEnabled()) {
-                    dispatchMediaServiceUpdate(currentTitle, currentArtist, currentlyPlaying)
-                }
             }
 
             override fun onDeactivated(session: GeckoSession, mediaSession: MediaSession) {
                 if (MediaPlaybackService.activeGeckoMediaSession == mediaSession) {
+                    serviceStarted = false
+                    currentlyPlaying = false
                     stopBackgroundMediaService()
                 }
             }
@@ -155,21 +167,23 @@ class GeckoEngineManager(private val context: Context) {
             ) {
                 currentTitle = metadata.title?.takeIf { it.isNotBlank() } ?: getPageTitle()
                 currentArtist = metadata.artist?.takeIf { it.isNotBlank() } ?: getPageHost()
-                if (isBackgroundMediaEnabled() && mediaSession.isActive) {
+                if (serviceStarted && isBackgroundMediaEnabled() && mediaSession.isActive) {
                     dispatchMediaServiceUpdate(currentTitle, currentArtist, currentlyPlaying)
                 }
             }
 
             override fun onPlay(session: GeckoSession, mediaSession: MediaSession) {
+                MediaPlaybackService.activeGeckoMediaSession = mediaSession
                 currentlyPlaying = true
                 if (isBackgroundMediaEnabled() && mediaSession.isActive) {
+                    serviceStarted = true
                     dispatchMediaServiceUpdate(currentTitle, currentArtist, true)
                 }
             }
 
             override fun onPause(session: GeckoSession, mediaSession: MediaSession) {
                 currentlyPlaying = false
-                if (isBackgroundMediaEnabled() && mediaSession.isActive) {
+                if (serviceStarted && isBackgroundMediaEnabled() && mediaSession.isActive) {
                     dispatchMediaServiceUpdate(currentTitle, currentArtist, false)
                 }
             }
@@ -177,6 +191,7 @@ class GeckoEngineManager(private val context: Context) {
             override fun onStop(session: GeckoSession, mediaSession: MediaSession) {
                 currentlyPlaying = false
                 if (MediaPlaybackService.activeGeckoMediaSession == mediaSession) {
+                    serviceStarted = false
                     stopBackgroundMediaService()
                 }
             }
@@ -201,6 +216,8 @@ class GeckoEngineManager(private val context: Context) {
         }
         runCatching {
             ContextCompat.startForegroundService(context, intent)
+        }.onFailure { err ->
+            Log.w(TAG, "Deferred MediaPlaybackService start: ${err.message}")
         }
     }
 
@@ -222,11 +239,19 @@ class GeckoEngineManager(private val context: Context) {
             .build()
     }
 
-    private fun installBuiltInShieldExtension(runtime: GeckoRuntime, initialEnabled: Boolean) {
+    private fun installBuiltInShieldExtension(
+        runtime: GeckoRuntime,
+        initialEnabled: Boolean,
+        initialAggressive: Boolean
+    ) {
+        lastShieldEnabled = initialEnabled
+        lastAggressiveAdBlock = initialAggressive
+
         val portDelegate = object : WebExtension.PortDelegate {
             override fun onPortMessage(message: Any, port: WebExtension.Port) {
                 val json = message as? JSONObject ?: return
-                if (json.optString("type") == "tracker_blocked") {
+                val type = json.optString("type")
+                if (type == "tracker_blocked" || type == "ad_blocked" || type == "popup_blocked") {
                     val host = json.optString("host", "tracker")
                     onTrackerBlocked?.invoke(host)
                 }
@@ -243,7 +268,7 @@ class GeckoEngineManager(private val context: Context) {
             override fun onConnect(port: WebExtension.Port) {
                 shieldPort = port
                 port.setDelegate(portDelegate)
-                updateShieldExtensionEnabled(initialEnabled)
+                updateShieldConfig(lastShieldEnabled, lastAggressiveAdBlock)
             }
         }
 

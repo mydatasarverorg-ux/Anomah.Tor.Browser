@@ -1,6 +1,8 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -20,13 +22,18 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.browser.SitePermissionKind
 import com.example.tor.TorConnectionStatus
@@ -42,6 +49,7 @@ import com.example.ui.components.GeckoWebViewContainer
 import com.example.ui.components.HomeNewTabScreen
 import com.example.ui.components.OmniboxTopBar
 import com.example.ui.components.SettingsModalSheet
+import com.example.ui.components.ShieldPanelModalSheet
 import com.example.ui.components.TabsModalSheet
 import com.example.ui.components.WallpaperBackground
 import com.example.ui.theme.AnomahTorTheme
@@ -100,6 +108,31 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
         }
     }
 
+    // Immersive system bars during HTML5 fullscreen video playback
+    val view = LocalView.current
+    DisposableEffect(activeTab.isFullscreen) {
+        val activity = generateSequence(view.context) { ctx ->
+            (ctx as? ContextWrapper)?.baseContext
+        }.filterIsInstance<Activity>().firstOrNull()
+        val window = activity?.window
+        if (window != null) {
+            val controller = WindowCompat.getInsetsController(window, view)
+            if (activeTab.isFullscreen) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose {
+            if (activeTab.isFullscreen && window != null) {
+                WindowCompat.getInsetsController(window, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
     // BackHandler for Fullscreen, Find-in-Page, Sheets, and GeckoSession navigation stack
     BackHandler(
         enabled = activeSheet != ActiveModalSheet.NONE ||
@@ -130,7 +163,7 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                             torConnected = torConnected,
                             onSubmitUrlOrSearch = viewModel::openUrlOrSearch,
                             onReloadOrStop = viewModel::reloadOrStop,
-                            onShieldClick = { viewModel.openSheet(ActiveModalSheet.SETTINGS) },
+                            onShieldClick = { viewModel.openSheet(ActiveModalSheet.SHIELD) },
                             onBadgeClick = { viewModel.openSheet(ActiveModalSheet.CIRCUIT_VIEWER) }
                         )
                         AnimatedVisibility(visible = findInPage.isVisible) {
@@ -263,6 +296,7 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                 onOpenCircuitViewer = { viewModel.openSheet(ActiveModalSheet.CIRCUIT_VIEWER) },
                 onSelectSecurityLevel = viewModel::setSecurityLevel,
                 onToggleTrackingShield = viewModel::setTrackingShield,
+                onToggleAggressiveAdBlock = viewModel::setAggressiveAdBlock,
                 onToggleHttpsOnly = viewModel::setHttpsOnly,
                 onToggleResistFingerprinting = viewModel::setResistFingerprinting,
                 onToggleWebRtcLock = viewModel::setWebRtcLock,
@@ -273,6 +307,15 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                 onToggleShowShortcutsOnHome = viewModel::setShowShortcutsOnHome,
                 onToggleDesktopDefault = viewModel::setDesktopModeDefault,
                 onToggleBackgroundMedia = viewModel::setBackgroundMedia,
+                onDismiss = viewModel::closeSheet
+            )
+            ActiveModalSheet.SHIELD -> ShieldPanelModalSheet(
+                tab = activeTab,
+                shieldEnabled = prefs.trackingShieldEnabled,
+                aggressiveAdBlock = prefs.aggressiveAdBlock,
+                onToggleShield = viewModel::setTrackingShield,
+                onToggleAggressiveAdBlock = viewModel::setAggressiveAdBlock,
+                onOpenPrivacySettings = { viewModel.openSheet(ActiveModalSheet.SETTINGS) },
                 onDismiss = viewModel::closeSheet
             )
             ActiveModalSheet.BRIDGES -> BridgesConfigDialog(

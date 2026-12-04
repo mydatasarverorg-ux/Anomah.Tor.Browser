@@ -13,7 +13,7 @@ fun GeckoWebViewContainer(
     session: GeckoSession?,
     modifier: Modifier = Modifier
 ) {
-    if (session == null) return
+    if (session == null || !session.isOpen) return
     AndroidView(
         modifier = modifier.fillMaxSize(),
         factory = { context ->
@@ -22,12 +22,30 @@ fun GeckoWebViewContainer(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
-                setSession(session)
+                runCatching {
+                    if (session.isOpen) {
+                        setSession(session)
+                    }
+                }
             }
         },
         update = { view ->
             if (view.session !== session) {
-                view.setSession(session)
+                runCatching {
+                    if (view.session != null) {
+                        view.releaseSession()
+                    }
+                    if (session.isOpen) {
+                        view.setSession(session)
+                    }
+                }
+            }
+        },
+        onRelease = { view ->
+            runCatching {
+                if (view.session != null) {
+                    view.releaseSession()
+                }
             }
         }
     )
