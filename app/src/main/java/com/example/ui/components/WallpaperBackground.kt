@@ -56,12 +56,12 @@ fun WallpaperBackground(
 
     val ambientTint = Brush.radialGradient(
         colors = listOf(
-            primary.copy(alpha = if (wallpaperStyle == WallpaperStyle.MINIMAL_SLATE) 0.04f else 0.09f),
-            secondary.copy(alpha = 0.03f),
+            primary.copy(alpha = if (wallpaperStyle == WallpaperStyle.MINIMAL_SLATE) 0.02f else 0.045f),
+            secondary.copy(alpha = 0.015f),
             Color.Transparent
         ),
-        center = Offset(300f, 180f),
-        radius = 900f
+        center = Offset(320f, 220f),
+        radius = 850f
     )
 
     Box(

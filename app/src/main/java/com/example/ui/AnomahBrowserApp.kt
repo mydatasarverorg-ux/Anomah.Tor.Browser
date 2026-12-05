@@ -11,9 +11,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
@@ -153,9 +156,10 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
 
     AnomahTorTheme(themeMode = prefs.themeMode) {
         Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                if (!activeTab.isFullscreen) {
+                if (!activeTab.isFullscreen && torConnected && !activeTab.isHome) {
                     Column {
                         OmniboxTopBar(
                             tab = activeTab,
@@ -212,7 +216,9 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                     // Fail-Closed Connection / Bootstrap Gate
                     WallpaperBackground(wallpaperStyle = prefs.wallpaperStyle) {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.statusBars),
                             contentAlignment = Alignment.Center
                         ) {
                             ConnectionGateCard(
@@ -225,7 +231,7 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                         }
                     }
                 } else if (activeTab.isHome) {
-                    // Home / New Tab Page
+                    // Home / New Tab Page (Model 1: Obsidian Minimal)
                     WallpaperBackground(wallpaperStyle = prefs.wallpaperStyle) {
                         HomeNewTabScreen(
                             torState = torState,
@@ -234,6 +240,7 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                             onSearchSubmit = viewModel::openUrlOrSearch,
                             onSelectSearchEngine = viewModel::setSearchEngine,
                             onOpenCircuitViewer = { viewModel.openSheet(ActiveModalSheet.CIRCUIT_VIEWER) },
+                            onOpenShield = { viewModel.openSheet(ActiveModalSheet.SHIELD) },
                             onOpenSettings = { viewModel.openSheet(ActiveModalSheet.SETTINGS) },
                             onOpenAddShortcut = { viewModel.openSheet(ActiveModalSheet.ADD_SHORTCUT) },
                             onDeleteShortcut = viewModel::deleteShortcut

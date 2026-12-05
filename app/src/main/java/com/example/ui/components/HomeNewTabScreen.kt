@@ -1,8 +1,9 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,13 +13,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -53,16 +57,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.local.ShortcutEntity
+import com.example.data.prefs.BridgeType
 import com.example.data.prefs.SearchEngine
 import com.example.data.prefs.UserPreferences
 import com.example.tor.TorConnectionStatus
@@ -78,29 +81,36 @@ fun HomeNewTabScreen(
     onSearchSubmit: (String) -> Unit,
     onSelectSearchEngine: (SearchEngine) -> Unit,
     onOpenCircuitViewer: () -> Unit,
+    onOpenShield: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAddShortcut: () -> Unit,
     onDeleteShortcut: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
     var engineMenuExpanded by remember { mutableStateOf(false) }
     var shortcutToDelete by remember { mutableStateOf<ShortcutEntity?>(null) }
 
+    val torReady = torState.status == TorConnectionStatus.CONNECTED
+    val circuitCount = torState.primaryCircuit?.nodes?.size ?: 3
+
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize()
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
     ) {
         val isWideLayout = maxWidth >= 600.dp
-        val maxContentWidth = if (isWideLayout) 680.dp else 560.dp
+        val maxContentWidth = if (isWideLayout) 640.dp else 540.dp
         val columnsCount = if (isWideLayout) 5 else 4
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (isWideLayout) 32.dp else 20.dp, vertical = 14.dp),
+                .padding(horizontal = if (isWideLayout) 32.dp else 20.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Minimal Top Header Row
+            // Minimal Top Utility Strip (Shield Quick Pill + Settings)
             Row(
                 modifier = Modifier
                     .widthIn(max = maxContentWidth)
@@ -108,48 +118,42 @@ fun HomeNewTabScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    onClick = onOpenShield,
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.20f)
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("home_shield_pill")
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.anomah_tor_icon_1796061241260),
-                        contentDescription = "Anomah Tor",
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                    Column {
-                        Text(
-                            text = "Anomah Tor",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = AnomahIcons.Shield,
+                            contentDescription = "Anomah Shield",
+                            tint = if (preferences.trackingShieldEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(15.dp)
                         )
-                        val circuitCount = torState.primaryCircuit?.nodes?.size ?: 3
-                        val torReady = torState.status == TorConnectionStatus.CONNECTED
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable(onClick = onOpenCircuitViewer)
-                                .padding(vertical = 2.dp)
-                                .testTag("home_circuit_pill"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (torReady) StatusConnected else MaterialTheme.colorScheme.primary)
-                            )
-                            Text(
-                                text = if (torReady) "Tor Connected • $circuitCount hops" else "Connecting ${torState.bootstrapProgress}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = if (preferences.trackingShieldEnabled) {
+                                if (preferences.aggressiveAdBlock) "Shield Active" else "Shield Standard"
+                            } else {
+                                "Shield Off"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
 
@@ -157,7 +161,7 @@ fun HomeNewTabScreen(
                     onClick = onOpenSettings,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .testTag("home_shield_pill")
+                        .testTag("home_settings_button")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
@@ -167,42 +171,55 @@ fun HomeNewTabScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(if (isWideLayout) 36.dp else 26.dp))
+            Spacer(modifier = Modifier.weight(0.55f))
 
-            // Single Sleek Pill Search Bar with Inline Engine Selector
+            // Centered Unique Brand Mark + Wordmark (Model 1: Obsidian)
+            AnomahBrandEmblem(size = if (isWideLayout) 84.dp else 78.dp)
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = "Anomah Tor",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // Primary Pill Search Capsule
             Surface(
                 modifier = Modifier
                     .widthIn(max = maxContentWidth)
                     .fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                tonalElevation = 4.dp
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)
+                ),
+                tonalElevation = 2.dp
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Compact Engine Selector Chip
+                    // Inline Search Engine Picker Chip
                     Box {
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
                                 .clickable { engineMenuExpanded = true }
                                 .minimumInteractiveComponentSize()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .padding(horizontal = 11.dp, vertical = 8.dp)
                                 .testTag("search_engine_picker"),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
                             Text(
                                 text = preferences.searchEngine.displayName,
                                 style = MaterialTheme.typography.labelMedium,
@@ -213,7 +230,7 @@ fun HomeNewTabScreen(
                                 imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = "Choose search engine",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
 
@@ -265,6 +282,7 @@ fun HomeNewTabScreen(
                             keyboardActions = KeyboardActions(
                                 onSearch = {
                                     if (query.isNotBlank()) {
+                                        focusManager.clearFocus()
                                         onSearchSubmit(query)
                                     }
                                 }
@@ -283,6 +301,37 @@ fun HomeNewTabScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Clear search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Trailing Circular Search Button
+                    Surface(
+                        onClick = {
+                            if (query.isNotBlank()) {
+                                focusManager.clearFocus()
+                                onSearchSubmit(query)
+                            }
+                        },
+                        shape = CircleShape,
+                        color = if (query.isNotBlank()) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                        },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search",
+                                tint = if (query.isNotBlank()) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -290,10 +339,53 @@ fun HomeNewTabScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Centered Tor Connection Status Pill
+            Surface(
+                onClick = onOpenCircuitViewer,
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                ),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("home_circuit_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (torReady) StatusConnected else MaterialTheme.colorScheme.primary)
+                    )
+                    val bridgeSuffix = if (preferences.bridgeType != BridgeType.NONE) {
+                        " • ${preferences.bridgeType.displayName}"
+                    } else {
+                        ""
+                    }
+                    Text(
+                        text = if (torReady) {
+                            "Tor Connected • $circuitCount hops$bridgeSuffix"
+                        } else {
+                            "Connecting ${torState.bootstrapProgress}%"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(0.45f))
 
             if (preferences.showShortcutsOnHome) {
-                // Shortcuts Section Header
+                // Clean Shortcuts Dock Header
                 Row(
                     modifier = Modifier
                         .widthIn(max = maxContentWidth)
@@ -328,12 +420,12 @@ fun HomeNewTabScreen(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columnsCount),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.35f)
                         .widthIn(max = maxContentWidth)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(bottom = 12.dp),
+                    contentPadding = PaddingValues(bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(shortcuts, key = { it.id }) { shortcut ->
                         ShortcutTile(
@@ -344,23 +436,23 @@ fun HomeNewTabScreen(
                     }
                 }
             } else {
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.weight(1.1f))
                 Text(
                     text = "Private session active • ${preferences.securityLevel.displayName} security",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.weight(0.7f))
             }
 
             // Minimal Creator Signature Footer
             Text(
                 text = "Build by Mahi Muhtasim • Version MA004",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
             )
         }
     }
@@ -407,18 +499,25 @@ private fun ShortcutTile(
                 onLongClick = onLongPress
             )
             .minimumInteractiveComponentSize()
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = if (isOnion) {
-                StatusOnion.copy(alpha = 0.16f)
+                StatusOnion.copy(alpha = 0.14f)
             } else {
                 MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
             },
-            tonalElevation = 2.dp,
-            modifier = Modifier.size(50.dp)
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (isOnion) {
+                    StatusOnion.copy(alpha = 0.30f)
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                }
+            ),
+            modifier = Modifier.size(52.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Text(
