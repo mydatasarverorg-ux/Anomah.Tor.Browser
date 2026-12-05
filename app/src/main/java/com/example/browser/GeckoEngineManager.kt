@@ -63,17 +63,7 @@ class GeckoEngineManager(private val context: Context) {
         lastSocksPort = effectivePort
         val configFile = writeGeckoConfigYaml(prefs, effectivePort)
 
-        val contentBlocking = buildContentBlockingSettings(prefs)
-        val settings = GeckoRuntimeSettings.Builder()
-            .configFilePath(configFile.absolutePath)
-            .contentBlocking(contentBlocking)
-            .javaScriptEnabled(prefs.securityLevel != SecurityLevel.SAFEST)
-            .automaticFontSizeAdjustment(prefs.pageZoomPercent == 100)
-            .fontSizeFactor(prefs.pageZoomPercent / 100f)
-            .preferredColorScheme(resolveGeckoColorScheme(prefs))
-            .remoteDebuggingEnabled(false)
-            .consoleOutput(false)
-            .build()
+        val settings = buildRuntimeSettings(prefs, configFile)
 
         val runtime = GeckoRuntime.create(context.applicationContext, settings)
         geckoRuntime = runtime
@@ -87,6 +77,24 @@ class GeckoEngineManager(private val context: Context) {
         return runtime
     }
 
+    internal fun buildRuntimeSettings(prefs: UserPreferences, configFile: File): GeckoRuntimeSettings {
+        val contentBlocking = buildContentBlockingSettings(prefs)
+        val builder = GeckoRuntimeSettings.Builder()
+            .configFilePath(configFile.absolutePath)
+            .contentBlocking(contentBlocking)
+            .javaScriptEnabled(prefs.securityLevel != SecurityLevel.SAFEST)
+            .preferredColorScheme(resolveGeckoColorScheme(prefs))
+            .remoteDebuggingEnabled(false)
+            .consoleOutput(false)
+        if (prefs.pageZoomPercent == 100) {
+            builder.automaticFontSizeAdjustment(true)
+        } else {
+            builder.automaticFontSizeAdjustment(false)
+            builder.fontSizeFactor(prefs.pageZoomPercent / 100f)
+        }
+        return builder.build()
+    }
+
     fun applyRuntimePreferences(
         runtime: GeckoRuntime,
         prefs: UserPreferences,
@@ -96,8 +104,15 @@ class GeckoEngineManager(private val context: Context) {
             lastSocksPort = socksPort
         }
         runtime.settings.javaScriptEnabled = prefs.securityLevel != SecurityLevel.SAFEST
-        runtime.settings.setAutomaticFontSizeAdjustment(prefs.pageZoomPercent == 100)
-        runtime.settings.setFontSizeFactor(prefs.pageZoomPercent / 100f)
+        if (prefs.pageZoomPercent == 100) {
+            if (!runtime.settings.automaticFontSizeAdjustment) {
+                runtime.settings.setFontSizeFactor(1.0f)
+                runtime.settings.setAutomaticFontSizeAdjustment(true)
+            }
+        } else {
+            runtime.settings.setAutomaticFontSizeAdjustment(false)
+            runtime.settings.setFontSizeFactor(prefs.pageZoomPercent / 100f)
+        }
         runtime.settings.setPreferredColorScheme(resolveGeckoColorScheme(prefs))
         val cb = runtime.settings.contentBlocking
         cb.setEnhancedTrackingProtectionLevel(

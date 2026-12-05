@@ -159,4 +159,26 @@ class ExampleRobolectricTest {
 
         db.close()
     }
+
+    @Test
+    fun `gecko runtime settings build cleanly for default and custom text zoom`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = com.example.browser.GeckoEngineManager(context)
+        val dummyConfig = java.io.File(context.filesDir, "test-gecko-config.yaml").apply {
+            writeText("prefs:\n")
+        }
+
+        val defaultSettings = manager.buildRuntimeSettings(UserPreferences(pageZoomPercent = 100), dummyConfig)
+        assertTrue(defaultSettings.automaticFontSizeAdjustment)
+
+        val zoomedSettings = manager.buildRuntimeSettings(UserPreferences(pageZoomPercent = 130), dummyConfig)
+        assertFalse(zoomedSettings.automaticFontSizeAdjustment)
+        zoomedSettings.fontSizeFactor = 1.3f
+        assertEquals(1.3f, zoomedSettings.fontSizeFactor, 0.01f)
+
+        // Transitioning back from custom zoom to automatic scaling must not throw IllegalStateException
+        zoomedSettings.setFontSizeFactor(1.0f)
+        zoomedSettings.setAutomaticFontSizeAdjustment(true)
+        assertTrue(zoomedSettings.automaticFontSizeAdjustment)
+    }
 }
