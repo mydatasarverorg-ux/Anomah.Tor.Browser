@@ -533,8 +533,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             repository.preferences.setBridgeConfig(type, customLines)
             torManager.configureBridges(type, customLines)
             if (reconnectNow) {
-                torManager.disconnect()
-                torManager.connect(type, customLines)
+                torManager.reconnectWithBridges(type, customLines)
             }
             _activeSheet.value = ActiveModalSheet.NONE
             _statusBanner.value = "Bridge settings saved (${type.displayName})"

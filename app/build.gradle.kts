@@ -20,8 +20,8 @@ android {
     applicationId = "com.aistudio.anomahtor.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "MA003"
+    versionCode = 4
+    versionName = "MA004"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -162,10 +162,11 @@ dependencies {
   // implementation(libs.okhttp)
   // implementation(libs.retrofit)
 
-  // Real Tor Onion Routing + Mozilla GeckoView Engine
+  // Real Tor Onion Routing + Pluggable Transports + Mozilla GeckoView Engine
   implementation(libs.mozilla.geckoview)
   implementation(libs.guardian.tor.android)
   implementation(libs.guardian.jtorctl)
+  implementation(libs.iptproxy)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

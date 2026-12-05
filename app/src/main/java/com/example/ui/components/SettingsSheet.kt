@@ -259,7 +259,7 @@ fun SettingsModalSheet(
                                             )
                                         }
                                         Text(
-                                            text = "Version MA003",
+                                            text = "Version MA004",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )

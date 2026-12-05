@@ -1,5 +1,8 @@
 package com.example.tor
 
+import IPtProxy.Controller
+import IPtProxy.IPtProxy
+import IPtProxy.OnTransportEvents
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -10,6 +13,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.example.data.prefs.BridgeType
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.freehaven.tor.control.RawEventListener
 import net.freehaven.tor.control.TorControlConnection
 import org.torproject.jni.TorService
@@ -43,6 +48,17 @@ class TorManager(private val context: Context) {
     private var statusReceiverRegistered = false
     private var autoRetryUsed = false
 
+    @Volatile
+    private var isIntentionalStop = false
+
+    @Volatile
+    private var activeSessionToken: Long = 0L
+
+    private var shutdownDeferred: CompletableDeferred<Unit>? = null
+
+    private var ptController: Controller? = null
+    private val activePtTransports = mutableSetOf<String>()
+
     private var activeBridgeType: BridgeType = BridgeType.NONE
     private var activeCustomBridges: String = ""
 
@@ -58,9 +74,15 @@ class TorManager(private val context: Context) {
                 TorService.ACTION_ERROR -> {
                     val err = intent.getStringExtra(Intent.EXTRA_TEXT)
                         ?.takeIf { it.isNotBlank() }
-                        ?: "Tor daemon stopped with an unexpected error"
+                        ?: "Tor daemon stopped unexpectedly"
+                    // Ignore expected socket EOF errors emitted while intentionally shutting down an old instance
+                    if (isIntentionalStop || _torState.value.status == TorConnectionStatus.DISCONNECTED) {
+                        Log.d(TAG, "Ignoring expected shutdown TorService error: $err")
+                        return
+                    }
                     appendLog("[ERR] $err")
                     teardownServiceBindingOnly()
+                    shutdownDeferred?.complete(Unit)
                     _torState.update {
                         it.copy(
                             status = TorConnectionStatus.ERROR,
@@ -79,6 +101,7 @@ class TorManager(private val context: Context) {
     private fun handleStatusBroadcast(statusStr: String) {
         when (statusStr) {
             TorService.STATUS_ON -> {
+                if (isIntentionalStop) return
                 autoRetryUsed = false
                 val port = resolveSocksPort()
                 _torState.update {
@@ -93,6 +116,7 @@ class TorManager(private val context: Context) {
                 scope.launch(Dispatchers.IO) { refreshCircuitsInternal() }
             }
             TorService.STATUS_STARTING -> {
+                if (isIntentionalStop) return
                 _torState.update {
                     if (it.status == TorConnectionStatus.CONNECTED) it
                     else it.copy(
@@ -104,12 +128,14 @@ class TorManager(private val context: Context) {
             }
             TorService.STATUS_STOPPING -> {
                 _torState.update {
-                    if (it.status == TorConnectionStatus.ERROR || it.status == TorConnectionStatus.DISCONNECTED) it
+                    if (isIntentionalStop || it.status == TorConnectionStatus.ERROR || it.status == TorConnectionStatus.DISCONNECTED) it
                     else it.copy(bootstrapSummary = "Stopping Tor daemon...")
                 }
             }
             TorService.STATUS_OFF -> {
                 teardownServiceBindingOnly()
+                shutdownDeferred?.complete(Unit)
+                if (isIntentionalStop) return
                 _torState.update {
                     if (it.status == TorConnectionStatus.ERROR) {
                         it
@@ -163,13 +189,14 @@ class TorManager(private val context: Context) {
             val binder = service as? TorService.LocalBinder ?: return
             torService = binder.service
             isBound = true
-            startControlPortMonitor()
+            startControlPortMonitor(activeSessionToken)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             torService = null
             controlConnection = null
             isBound = false
+            shutdownDeferred?.complete(Unit)
         }
     }
 
@@ -192,44 +219,91 @@ class TorManager(private val context: Context) {
             return
         }
 
-        if (forceResetCache) {
-            autoRetryUsed = true
-        } else {
-            autoRetryUsed = false
-        }
+        autoRetryUsed = forceResetCache
+        launchTorInternal(
+            bridgeType = bridgeType,
+            customLines = customLines,
+            clearConsensusCache = forceResetCache,
+            mustWaitForStop = false
+        )
+    }
 
-        launchTorInternal(bridgeType, customLines, clearConsensusCache = forceResetCache)
+    /**
+     * Atomically stops any running Tor instance, waits for native libtor & ControlSocket teardown,
+     * starts requested Pluggable Transports (obfs4 / Snowflake / WebTunnel), and connects cleanly.
+     */
+    fun reconnectWithBridges(bridgeType: BridgeType, customLines: String) {
+        activeBridgeType = bridgeType
+        activeCustomBridges = customLines
+        autoRetryUsed = false
+        val wasRunningOrStarting = isBound ||
+            torService != null ||
+            _torState.value.status == TorConnectionStatus.CONNECTED ||
+            _torState.value.status == TorConnectionStatus.BOOTSTRAPPING
+        launchTorInternal(
+            bridgeType = bridgeType,
+            customLines = customLines,
+            clearConsensusCache = false,
+            mustWaitForStop = wasRunningOrStarting
+        )
     }
 
     private fun launchTorInternal(
         bridgeType: BridgeType,
         customLines: String,
-        clearConsensusCache: Boolean
+        clearConsensusCache: Boolean,
+        mustWaitForStop: Boolean
     ) {
         connectJob?.cancel()
+        val sessionToken = ++activeSessionToken
+
         connectJob = scope.launch {
             registerReceiverIfNeeded()
 
-            // Ensure any dead/previous TorService binding is cleanly torn down first
-            if (isBound || torService != null) {
+            val pendingShutdown = shutdownDeferred
+            if (mustWaitForStop || isBound || torService != null || pendingShutdown != null) {
+                isIntentionalStop = true
+                val waiter = pendingShutdown ?: CompletableDeferred<Unit>().also { shutdownDeferred = it }
+                _torState.update {
+                    it.copy(
+                        status = TorConnectionStatus.BOOTSTRAPPING,
+                        bootstrapProgress = 2,
+                        bootstrapSummary = "Restarting Tor with ${bridgeType.displayName}...",
+                        errorMessage = null
+                    )
+                }
                 teardownServiceBindingOnly()
                 runCatching { context.stopService(Intent(context, TorService::class.java)) }
-                delay(350)
+                withTimeoutOrNull(3000L) { waiter.await() }
+                // Brief settle delay so native libtor runLock & ControlSocket finish releasing
+                delay(350L)
+                shutdownDeferred = null
             }
+
+            if (sessionToken != activeSessionToken) return@launch
+            isIntentionalStop = false
 
             _torState.update {
                 it.copy(
                     status = TorConnectionStatus.BOOTSTRAPPING,
                     bootstrapProgress = 5,
-                    bootstrapSummary = "Preparing Tor configuration...",
+                    bootstrapSummary = if (bridgeType == BridgeType.NONE) {
+                        "Preparing Tor configuration..."
+                    } else {
+                        "Starting ${bridgeType.displayName} transport..."
+                    },
                     errorMessage = null
                 )
             }
 
             withContext(Dispatchers.IO) {
+                stopAllPluggableTransports()
                 cleanupStaleTorFiles(clearConsensusCache)
-                writeTorrcConfiguration(bridgeType, customLines)
+                val transportPorts = startNeededPluggableTransports(bridgeType, customLines)
+                writeTorrcConfiguration(bridgeType, customLines, transportPorts)
             }
+
+            if (sessionToken != activeSessionToken) return@launch
 
             _torState.update {
                 it.copy(
@@ -238,7 +312,7 @@ class TorManager(private val context: Context) {
                     bootstrapSummary = if (bridgeType == BridgeType.NONE) {
                         "Launching Tor Onion Routing..."
                     } else {
-                        "Launching Tor (${bridgeType.displayName})..."
+                        "Launching Tor with ${bridgeType.displayName}..."
                     },
                     errorMessage = null
                 )
@@ -274,10 +348,24 @@ class TorManager(private val context: Context) {
     fun disconnect() {
         connectJob?.cancel()
         connectJob = null
+        activeSessionToken++
         autoRetryUsed = false
+        isIntentionalStop = true
+        val waiter = CompletableDeferred<Unit>()
+        shutdownDeferred = waiter
+
         teardownServiceBindingOnly()
         runCatching { context.stopService(Intent(context, TorService::class.java)) }
         runCatching { context.stopService(Intent(context, AnomahTorService::class.java)) }
+
+        scope.launch(Dispatchers.IO) {
+            stopAllPluggableTransports()
+            withTimeoutOrNull(2500L) { waiter.await() }
+            if (shutdownDeferred === waiter) {
+                shutdownDeferred = null
+                isIntentionalStop = false
+            }
+        }
 
         _torState.update {
             TorUiState(
@@ -304,6 +392,102 @@ class TorManager(private val context: Context) {
         }
     }
 
+    private fun getOrCreatePtController(): Controller? {
+        ptController?.let { return it }
+        return runCatching {
+            runCatching { go.Seq.setContext(context.applicationContext) }
+            val ptStateDir = File(context.cacheDir, "pt_state").apply { mkdirs() }.absolutePath
+            val controller = Controller(
+                ptStateDir,
+                true,
+                false,
+                "INFO",
+                object : OnTransportEvents {
+                    override fun connected(name: String?) {
+                        if (!name.isNullOrBlank()) {
+                            appendLog("[PT] $name transport ready")
+                        }
+                    }
+
+                    override fun error(name: String?, error: Exception?) {
+                        val msg = error?.localizedMessage ?: "transport error"
+                        appendLog("[WARN] PT $name: $msg")
+                    }
+
+                    override fun stopped(name: String?, error: Exception?) {
+                        if (error != null && !isIntentionalStop) {
+                            appendLog("[WARN] PT $name stopped: ${error.localizedMessage}")
+                        }
+                    }
+                }
+            )
+            ptController = controller
+            controller
+        }.onFailure { err ->
+            Log.w(TAG, "IPtProxy initialization unavailable: ${err.message}")
+            appendLog("[WARN] Transport proxy unavailable: ${err.message}")
+        }.getOrNull()
+    }
+
+    private fun startNeededPluggableTransports(
+        bridgeType: BridgeType,
+        customLines: String
+    ): Map<String, Int> {
+        val needed = mutableSetOf<String>()
+        when (bridgeType) {
+            BridgeType.NONE -> Unit
+            BridgeType.OBFS4 -> needed += IPtProxy.Obfs4
+            BridgeType.SNOWFLAKE -> needed += IPtProxy.Snowflake
+            BridgeType.CUSTOM -> {
+                customLines.lines().forEach { raw ->
+                    val lower = raw.trim().lowercase()
+                    when {
+                        lower.contains("obfs4") -> needed += IPtProxy.Obfs4
+                        lower.contains("snowflake") -> needed += IPtProxy.Snowflake
+                        lower.contains("webtunnel") -> needed += IPtProxy.Webtunnel
+                        lower.contains("meek_lite") -> needed += IPtProxy.MeekLite
+                    }
+                }
+            }
+        }
+        if (needed.isEmpty()) return emptyMap()
+
+        val controller = getOrCreatePtController() ?: return emptyMap()
+        val ports = mutableMapOf<String, Int>()
+
+        for (transport in needed) {
+            runCatching {
+                if (transport == IPtProxy.Snowflake) {
+                    controller.snowflakeBrokerUrl = "https://snowflake-broker.torproject.net/"
+                    controller.snowflakeFrontDomains = "www.cdn77.com,www.phpmyadmin.net"
+                    controller.snowflakeIceServers =
+                        "stun:stun.l.google.com:19302,stun:stun.antisip.com:3478,stun:stun.ekiga.net"
+                    controller.snowflakeMaxPeers = 2L
+                }
+                controller.start(transport, "")
+                val port = controller.port(transport).toInt()
+                if (port > 0) {
+                    activePtTransports += transport
+                    ports[transport] = port
+                    appendLog("[PT] Started $transport on 127.0.0.1:$port")
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Failed to start transport $transport", err)
+                appendLog("[WARN] Could not start $transport: ${err.localizedMessage}")
+            }
+        }
+        return ports
+    }
+
+    private fun stopAllPluggableTransports() {
+        val controller = ptController ?: return
+        val toStop = activePtTransports.toList()
+        activePtTransports.clear()
+        for (transport in toStop) {
+            runCatching { controller.stop(transport) }
+        }
+    }
+
     suspend fun requestNewIdentity(): Boolean = withContext(Dispatchers.IO) {
         val conn = controlConnection ?: return@withContext false
         return@withContext try {
@@ -322,17 +506,19 @@ class TorManager(private val context: Context) {
         refreshCircuitsInternal()
     }
 
-    private fun startControlPortMonitor() {
+    private fun startControlPortMonitor(sessionToken: Long) {
         controlJob?.cancel()
         controlJob = scope.launch(Dispatchers.IO) {
             var attempts = 0
             var conn: TorControlConnection? = null
-            while (isActive && attempts < 80) {
+            while (isActive && sessionToken == activeSessionToken && attempts < 80) {
                 conn = runCatching { torService?.torControlConnection }.getOrNull()
                 if (conn != null) break
                 attempts++
                 delay(300)
             }
+
+            if (sessionToken != activeSessionToken || isIntentionalStop) return@launch
 
             if (conn == null) {
                 teardownServiceBindingOnly()
@@ -364,8 +550,8 @@ class TorManager(private val context: Context) {
             var lastProgressChangedAt = System.currentTimeMillis()
             var warnedSlowHandshake = false
 
-            // Poll bootstrap-phase and handle 10% stall recovery until 100% connected
-            while (isActive) {
+            // Poll bootstrap-phase and handle stall recovery until 100% connected
+            while (isActive && sessionToken == activeSessionToken && !isIntentionalStop) {
                 val bootstrapInfo = runCatching { conn.getInfo("status/bootstrap-phase") }.getOrNull()
                 if (bootstrapInfo != null) {
                     parseStatusClientEvent(bootstrapInfo)
@@ -388,32 +574,45 @@ class TorManager(private val context: Context) {
                     warnedSlowHandshake = false
                 } else if (currentState.bootstrapProgress < 20) {
                     val stalledMs = now - lastProgressChangedAt
+                    val stallHint = if (activeBridgeType == BridgeType.NONE) {
+                        "Handshaking at ${currentState.bootstrapProgress}% — network may be slowing direct Tor (try Bridges)"
+                    } else {
+                        "Connecting via ${activeBridgeType.displayName} (${currentState.bootstrapProgress}%)..."
+                    }
                     if (stalledMs > 25_000L && !warnedSlowHandshake) {
                         warnedSlowHandshake = true
                         _torState.update {
                             if (it.status == TorConnectionStatus.BOOTSTRAPPING) {
-                                it.copy(
-                                    bootstrapSummary = "Handshaking at ${it.bootstrapProgress}% — ISP or firewall may be slowing Tor"
-                                )
+                                it.copy(bootstrapSummary = stallHint)
                             } else it
                         }
-                    } else if (stalledMs > 50_000L) {
+                    } else if (stalledMs > 55_000L) {
                         if (!autoRetryUsed) {
                             autoRetryUsed = true
                             appendLog("[WARN] Bootstrap stalled at ${currentState.bootstrapProgress}%, resetting Tor cache and retrying...")
                             withContext(Dispatchers.Main.immediate) {
-                                launchTorInternal(activeBridgeType, activeCustomBridges, clearConsensusCache = true)
+                                launchTorInternal(
+                                    bridgeType = activeBridgeType,
+                                    customLines = activeCustomBridges,
+                                    clearConsensusCache = true,
+                                    mustWaitForStop = true
+                                )
                             }
                             return@launch
                         } else {
                             teardownServiceBindingOnly()
                             runCatching { context.stopService(Intent(context, TorService::class.java)) }
+                            stopAllPluggableTransports()
                             _torState.update {
                                 it.copy(
                                     status = TorConnectionStatus.ERROR,
                                     bootstrapProgress = 0,
-                                    bootstrapSummary = "Stuck at ${currentState.bootstrapProgress}% (Relay handshake blocked)",
-                                    errorMessage = "Your network or ISP may be blocking direct Tor connections. Try switching Wi-Fi / Mobile Data or tap Retry."
+                                    bootstrapSummary = "Timed out at ${currentState.bootstrapProgress}%",
+                                    errorMessage = if (activeBridgeType == BridgeType.NONE) {
+                                        "Direct Tor handshake timed out. Try obfs4 or Snowflake in Bridge Settings."
+                                    } else {
+                                        "${activeBridgeType.displayName} bridge timed out — tap Retry or switch Bridge type."
+                                    }
                                 )
                             }
                             return@launch
@@ -427,7 +626,7 @@ class TorManager(private val context: Context) {
     }
 
     private fun parseStatusClientEvent(data: String) {
-        if (!data.contains("BOOTSTRAP")) return
+        if (!data.contains("BOOTSTRAP") || isIntentionalStop) return
         val progress = bootstrapProgressRegex.find(data)?.groupValues?.getOrNull(1)?.toIntOrNull()
         val summary = bootstrapSummaryRegex.find(data)?.groupValues?.getOrNull(1)
         val port = resolveSocksPort()
@@ -542,26 +741,20 @@ class TorManager(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    private fun hasBundledPluggableTransport(libName: String): Boolean {
-        val nativeDir = context.applicationInfo.nativeLibraryDir ?: return false
-        return File(nativeDir, libName).exists()
-    }
-
-    private fun writeTorrcConfiguration(bridgeType: BridgeType, customLines: String) {
+    private fun writeTorrcConfiguration(
+        bridgeType: BridgeType,
+        customLines: String,
+        transportPorts: Map<String, Int>
+    ) {
         try {
             val torrcFile = runCatching { TorService.getTorrc(context) }.getOrNull()
                 ?: File(context.filesDir, "torrc")
             torrcFile.parentFile?.mkdirs()
 
             val socksPortConfig = if (isLocalPortAvailable(9050)) "9050" else "auto"
-            val hasObfs4 = hasBundledPluggableTransport("libobfs4proxy.so") ||
-                hasBundledPluggableTransport("liblyrebird.so")
-            val hasSnowflake = hasBundledPluggableTransport("libsnowflake.so") ||
-                hasBundledPluggableTransport("liblyrebird.so")
 
             val baseConfig = buildString {
                 appendLine("SocksPort $socksPortConfig")
-                // Persist directory consensus & guards to speed up future startups
                 appendLine("AvoidDiskWrites 0")
                 appendLine("SafeSocks 1")
                 appendLine("ClientOnly 1")
@@ -574,20 +767,28 @@ class TorManager(private val context: Context) {
                         appendLine("UseBridges 0")
                     }
                     BridgeType.OBFS4 -> {
-                        if (hasObfs4) {
+                        val port = transportPorts[IPtProxy.Obfs4]
+                        if (port != null && port > 0) {
                             appendLine("UseBridges 1")
-                            appendLine("Bridge obfs4 192.95.36.142:443 CDF2E852BF539B82BD10E27E9115A31734E378C2 cert=qUVQ0srL1JI/vO6V6m/24anYXiJD3QP2HgzUKQtQ7GRqqUvs7P+tG43RtAqdhLOALP7DJQ iat-mode=1")
+                            appendLine("ClientTransportPlugin obfs4 socks5 127.0.0.1:$port")
+                            DEFAULT_OBFS4_BRIDGES.forEach { line ->
+                                appendLine("Bridge $line")
+                            }
                         } else {
-                            appendLog("[WARN] Built-in obfs4 transport binary not bundled — using Direct Tor fallback")
+                            appendLog("[WARN] obfs4 transport could not bind — falling back to Direct Tor")
                             appendLine("UseBridges 0")
                         }
                     }
                     BridgeType.SNOWFLAKE -> {
-                        if (hasSnowflake) {
+                        val port = transportPorts[IPtProxy.Snowflake]
+                        if (port != null && port > 0) {
                             appendLine("UseBridges 1")
-                            appendLine("Bridge snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72")
+                            appendLine("ClientTransportPlugin snowflake socks5 127.0.0.1:$port")
+                            DEFAULT_SNOWFLAKE_BRIDGES.forEach { line ->
+                                appendLine("Bridge $line")
+                            }
                         } else {
-                            appendLog("[WARN] Built-in Snowflake transport binary not bundled — using Direct Tor fallback")
+                            appendLog("[WARN] Snowflake transport could not bind — falling back to Direct Tor")
                             appendLine("UseBridges 0")
                         }
                     }
@@ -595,25 +796,30 @@ class TorManager(private val context: Context) {
                         val cleaned = customLines.lines()
                             .map { it.trim() }
                             .filter { it.isNotEmpty() && !it.startsWith("#") }
-                        val safeVanillaBridges = cleaned.filter { line ->
+
+                        val validBridges = cleaned.filter { line ->
                             val lower = line.lowercase()
-                            val needsPt = lower.startsWith("obfs4 ") ||
-                                lower.startsWith("bridge obfs4 ") ||
-                                lower.startsWith("snowflake ") ||
-                                lower.startsWith("bridge snowflake ") ||
-                                lower.startsWith("webtunnel ") ||
-                                lower.startsWith("bridge webtunnel ")
-                            !needsPt || hasObfs4
+                            when {
+                                lower.contains("obfs4") -> transportPorts.containsKey(IPtProxy.Obfs4)
+                                lower.contains("snowflake") -> transportPorts.containsKey(IPtProxy.Snowflake)
+                                lower.contains("webtunnel") -> transportPorts.containsKey(IPtProxy.Webtunnel)
+                                lower.contains("meek_lite") -> transportPorts.containsKey(IPtProxy.MeekLite)
+                                else -> true
+                            }
                         }
-                        if (safeVanillaBridges.isNotEmpty()) {
+
+                        if (validBridges.isNotEmpty()) {
                             appendLine("UseBridges 1")
-                            safeVanillaBridges.forEach { line ->
+                            transportPorts.forEach { (transport, port) ->
+                                appendLine("ClientTransportPlugin $transport socks5 127.0.0.1:$port")
+                            }
+                            validBridges.forEach { line ->
                                 val normalized = if (line.startsWith("Bridge ", ignoreCase = true)) line else "Bridge $line"
                                 appendLine(normalized)
                             }
                         } else {
                             if (cleaned.isNotEmpty()) {
-                                appendLog("[WARN] Custom PT bridge skipped (transport binary not bundled) — using Direct Tor")
+                                appendLog("[WARN] Custom bridges had no active transport — using Direct Tor")
                             }
                             appendLine("UseBridges 0")
                         }
@@ -649,5 +855,17 @@ class TorManager(private val context: Context) {
 
     companion object {
         private const val TAG = "TorManager"
+
+        private val DEFAULT_OBFS4_BRIDGES = listOf(
+            "obfs4 192.95.36.142:443 CDF2E852BF539B82BD10E27E9115A31734E378C2 cert=qUVQ0srL1JI/vO6V6m/24anYXiJD3QP2HgzUKQtQ7GRqqUvs7P+tG43RtAqdhLOALP7DJQ iat-mode=1",
+            "obfs4 193.11.166.194:27015 2D82C2E354D531A68469ADF7F878FA6060C6BACA cert=4TLQPJrTSaDffMK7Nbao6LC7G9OW/NHkUwIdjLSS3KYf0Nv4/nQiiI8dY2TcsQx01NniOg iat-mode=0",
+            "obfs4 37.218.245.14:38224 D9A82D2F9C2F65A18407B1D2B764F130847F8B5D cert=bjRaMrr1BRiAW8IE9U5z27fQaYgOhX1UCmOpg2pFpoMvo6ZgQMzLsaTzzQNTlm7hNcb+Sg iat-mode=0",
+            "obfs4 146.57.248.225:22 10A6CD36A537FCE513A322361547444B393989F0 cert=K1gDtDAIcUfeLqbstggjIw2rtgIKqdIhUlHp82XRqNSq/mtAjp1BIC9vHKJ2FAEpGssTPw iat-mode=0"
+        )
+
+        private val DEFAULT_SNOWFLAKE_BRIDGES = listOf(
+            "snowflake 192.0.2.3:80 2B280B23E1107BB62ABFC40DDCC8824814F80A72 fingerprint=2B280B23E1107BB62ABFC40DDCC8824814F80A72 url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net ice=stun:stun.l.google.com:19302,stun:stun.antisip.com:3478 utls-imitate=hellorandomizedalpn",
+            "snowflake 192.0.2.4:80 8838024498816A039FCBBAB14E6F40A0843051FA fingerprint=8838024498816A039FCBBAB14E6F40A0843051FA url=https://1098762253.rsc.cdn77.org/ fronts=www.cdn77.com,www.phpmyadmin.net ice=stun:stun.l.google.com:19302,stun:stun.antisip.com:3478 utls-imitate=hellorandomizedalpn"
+        )
     }
 }

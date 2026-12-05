@@ -356,7 +356,7 @@ fun HomeNewTabScreen(
 
             // Minimal Creator Signature Footer
             Text(
-                text = "Build by Mahi Muhtasim • Version MA003",
+                text = "Build by Mahi Muhtasim • Version MA004",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 textAlign = TextAlign.Center,

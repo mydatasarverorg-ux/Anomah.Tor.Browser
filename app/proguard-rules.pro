@@ -29,3 +29,10 @@
 -dontwarn org.yaml.snakeyaml.**
 -dontwarn java.beans.**
 
+# Keep IPtProxy (obfs4/Lyrebird, Snowflake, WebTunnel) and gomobile JNI runtime
+-keep class IPtProxy.** { *; }
+-keep class go.** { *; }
+-dontwarn IPtProxy.**
+-dontwarn go.**
+
+
