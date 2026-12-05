@@ -243,7 +243,11 @@ fun HomeNewTabScreen(
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = preferences.searchEngine.displayName,
+                                text = if (preferences.onionOnlyMode) {
+                                    SearchEngine.DUCKDUCKGO_ONION.shortLabel
+                                } else {
+                                    preferences.searchEngine.shortLabel
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1
@@ -285,7 +289,11 @@ fun HomeNewTabScreen(
                     ) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Search or enter .onion / URL",
+                                text = if (preferences.onionOnlyMode) {
+                                    "Search Onion or enter .onion URL"
+                                } else {
+                                    "Search or enter .onion / URL"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -437,9 +445,10 @@ fun HomeNewTabScreen(
                     } else {
                         ""
                     }
+                    val onionSuffix = if (preferences.onionOnlyMode) " • .onion Only" else ""
                     Text(
                         text = if (torReady) {
-                            "Tor Connected • $circuitCount hops$bridgeSuffix"
+                            "Tor Connected • $circuitCount hops$bridgeSuffix$onionSuffix"
                         } else {
                             "Connecting ${torState.bootstrapProgress}%"
                         },

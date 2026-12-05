@@ -79,6 +79,7 @@ fun SettingsModalSheet(
     preferences: UserPreferences,
     onToggleTorConnection: () -> Unit,
     onToggleAutoConnectTor: (Boolean) -> Unit,
+    onToggleOnionOnlyMode: (Boolean) -> Unit,
     onOpenBridges: () -> Unit,
     onOpenCircuitViewer: () -> Unit,
     onSelectSecurityLevel: (SecurityLevel) -> Unit,
@@ -187,7 +188,10 @@ fun SettingsModalSheet(
                                     SettingsCategoryRow(
                                         icon = AnomahIcons.Hub,
                                         title = "Tor & Network",
-                                        subtitle = "$torStatusValue • ${preferences.securityLevel.displayName}",
+                                        subtitle = buildString {
+                                            append("$torStatusValue • ${preferences.securityLevel.displayName}")
+                                            if (preferences.onionOnlyMode) append(" • .onion Only")
+                                        },
                                         onClick = { activeCategory = SettingsCategory.TOR_NETWORK },
                                         tag = "settings_cat_tor"
                                     )
@@ -317,6 +321,15 @@ fun SettingsModalSheet(
                                         subtitle = "${torState.primaryCircuit?.nodes?.size ?: 0} relays in active circuit",
                                         onClick = onOpenCircuitViewer,
                                         tag = "settings_circuit_info"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.Public,
+                                        title = ".onion Only Mode (Dark Web)",
+                                        subtitle = "Allow only .onion sites & Onion search; block clearnet (off by default)",
+                                        checked = preferences.onionOnlyMode,
+                                        onCheckedChange = onToggleOnionOnlyMode,
+                                        tag = "settings_onion_only_mode"
                                     )
                                 }
                             }

@@ -391,6 +391,7 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                     }
                 },
                 onToggleAutoConnectTor = viewModel::setAutoConnectTor,
+                onToggleOnionOnlyMode = viewModel::setOnionOnlyMode,
                 onOpenBridges = { viewModel.openSheet(ActiveModalSheet.BRIDGES) },
                 onOpenCircuitViewer = { viewModel.openSheet(ActiveModalSheet.CIRCUIT_VIEWER) },
                 onSelectSecurityLevel = viewModel::setSecurityLevel,

@@ -75,7 +75,16 @@ class BrowserRepository(
     suspend fun removeBookmarkByUrl(url: String) = dao.deleteBookmarkByUrl(url)
 
     suspend fun addShortcut(title: String, url: String) {
-        val cleanUrl = if (url.startsWith("http://") || url.startsWith("https://")) url else "https://$url"
+        val trimmed = url.trim()
+        val cleanUrl = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else if (trimmed.contains(".onion", ignoreCase = true)) {
+            "http://$trimmed"
+        } else {
+            "https://$trimmed"
+        }
         val badge = if (cleanUrl.contains(".onion", ignoreCase = true)) "ONION" else "WEB"
         dao.insertShortcut(
             ShortcutEntity(

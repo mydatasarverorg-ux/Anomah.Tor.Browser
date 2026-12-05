@@ -71,10 +71,10 @@ jobs:
           fi
 
       - name: Run JVM unit tests
-        run: $GRADLE_CMD :app:testDebugUnitTest --no-daemon --no-configuration-cache
+        run: $GRADLE_CMD :app:testDebugUnitTest --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=daemon -Dkotlin.compiler.execution.strategy=daemon
 
       - name: Build Debug APK
-        run: $GRADLE_CMD :app:assembleDebug --no-daemon --no-configuration-cache
+        run: $GRADLE_CMD :app:assembleDebug --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=daemon -Dkotlin.compiler.execution.strategy=daemon
 
       - name: Configure Release Keystore
         env:
@@ -103,10 +103,10 @@ jobs:
           echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Build Release Split APKs (armeabi-v7a, arm64-v8a, x86_64, universal)
-        run: $GRADLE_CMD :app:assembleRelease --no-daemon --no-configuration-cache
+        run: $GRADLE_CMD :app:assembleRelease --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=daemon -Dkotlin.compiler.execution.strategy=daemon
 
       - name: Build Release App Bundle (AAB)
-        run: $GRADLE_CMD :app:bundleRelease --no-daemon --no-configuration-cache
+        run: $GRADLE_CMD :app:bundleRelease --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=daemon -Dkotlin.compiler.execution.strategy=daemon
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

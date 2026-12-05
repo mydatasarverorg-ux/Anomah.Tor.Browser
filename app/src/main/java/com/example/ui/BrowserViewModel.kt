@@ -255,7 +255,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return
 
-        val resolvedUrl = resolveUserInputToUrl(trimmed, preferences.value.searchEngine)
+        val prefs = preferences.value
+        val effectiveEngine = if (prefs.onionOnlyMode) {
+            SearchEngine.DUCKDUCKGO_ONION
+        } else {
+            prefs.searchEngine
+        }
+        val resolvedUrl = resolveUserInputToUrl(trimmed, effectiveEngine)
+        if (prefs.onionOnlyMode &&
+            !resolvedUrl.startsWith("about:", ignoreCase = true) &&
+            !isOnionHost(resolvedUrl)
+        ) {
+            _statusBanner.value = "Blocked clearnet site — .onion Only Mode is active"
+            return
+        }
         if (torState.value.status != TorConnectionStatus.CONNECTED) {
             pendingUrlOnTorReady = resolvedUrl
             _statusBanner.value = "Waiting for Tor circuit (fail-closed)..."
@@ -643,6 +656,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         repository.preferences.setAutoConnectTor(enabled)
     }
 
+    fun setOnionOnlyMode(enabled: Boolean) = viewModelScope.launch {
+        repository.preferences.setOnionOnlyMode(enabled)
+        _statusBanner.value = if (enabled) {
+            ".onion Only Mode active — clearnet sites blocked"
+        } else {
+            ".onion Only Mode disabled"
+        }
+    }
+
     fun setShowShortcutsOnHome(enabled: Boolean) = viewModelScope.launch {
         repository.preferences.setShowShortcutsOnHome(enabled)
     }
@@ -1003,6 +1025,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
 
+                // .onion Only Mode: strictly block non-.onion clearnet navigation
+                if (preferences.value.onionOnlyMode &&
+                    (lowerUri.startsWith("http://") || lowerUri.startsWith("https://")) &&
+                    !isOnionHost(uri)
+                ) {
+                    _statusBanner.value = "Blocked clearnet link — .onion Only Mode is active"
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+
                 // Sync per-site Shield setting on each top-level navigation
                 runCatching {
                     session.settings.useTrackingProtection =
@@ -1021,11 +1052,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     lowerUri.startsWith("about:") ||
                     lowerUri.startsWith("blob:") ||
                     lowerUri.startsWith("data:")
-                return if (isWebScheme) {
-                    GeckoResult.fromValue(AllowOrDeny.ALLOW)
-                } else {
-                    GeckoResult.fromValue(AllowOrDeny.DENY)
+                if (!isWebScheme) {
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
                 }
+                if (preferences.value.onionOnlyMode &&
+                    (lowerUri.startsWith("http://") || lowerUri.startsWith("https://")) &&
+                    !isOnionHost(request.uri)
+                ) {
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
+                return GeckoResult.fromValue(AllowOrDeny.ALLOW)
             }
 
             override fun onLoadError(
@@ -1774,6 +1810,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _tabs.update { list ->
             list.map { if (it.id == tabId) transform(it) else it }
         }
+    }
+
+    private fun isOnionHost(uri: String): Boolean {
+        val host = runCatching { Uri.parse(uri).host?.lowercase().orEmpty() }.getOrDefault("")
+        return host == "onion" || host.endsWith(".onion")
     }
 
     private fun resolveUserInputToUrl(input: String, engine: SearchEngine): String {

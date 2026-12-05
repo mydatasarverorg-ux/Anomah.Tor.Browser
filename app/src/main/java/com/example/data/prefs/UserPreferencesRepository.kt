@@ -36,6 +36,7 @@ class UserPreferencesRepository(private val context: Context) {
         val SHIELD_DISABLED_HOSTS = stringSetPreferencesKey("shield_disabled_hosts")
         val FORCE_DARK_WEBSITES = booleanPreferencesKey("force_dark_websites")
         val PAGE_ZOOM_PERCENT = intPreferencesKey("page_zoom_percent")
+        val ONION_ONLY_MODE = booleanPreferencesKey("onion_only_mode")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.anomahDataStore.data.map { prefs ->
@@ -63,7 +64,8 @@ class UserPreferencesRepository(private val context: Context) {
             screenSecurityEnabled = prefs[Keys.SCREEN_SECURITY] ?: true,
             shieldDisabledHosts = prefs[Keys.SHIELD_DISABLED_HOSTS] ?: emptySet(),
             forceDarkWebsites = prefs[Keys.FORCE_DARK_WEBSITES] ?: false,
-            pageZoomPercent = (prefs[Keys.PAGE_ZOOM_PERCENT] ?: 100).coerceIn(70, 175)
+            pageZoomPercent = (prefs[Keys.PAGE_ZOOM_PERCENT] ?: 100).coerceIn(70, 175),
+            onionOnlyMode = prefs[Keys.ONION_ONLY_MODE] ?: false
         )
     }
 
@@ -136,6 +138,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setPageZoomPercent(percent: Int) {
         context.anomahDataStore.edit { it[Keys.PAGE_ZOOM_PERCENT] = percent.coerceIn(70, 175) }
+    }
+
+    suspend fun setOnionOnlyMode(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.ONION_ONLY_MODE] = enabled }
     }
 
     suspend fun toggleShieldDisabledHost(rawHost: String): Boolean {

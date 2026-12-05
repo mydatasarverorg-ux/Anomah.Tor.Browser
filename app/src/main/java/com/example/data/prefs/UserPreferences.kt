@@ -21,31 +21,43 @@ enum class WallpaperStyle(val displayName: String) {
 
 enum class SearchEngine(
     val displayName: String,
+    val shortLabel: String,
     val searchUrlTemplate: String,
     val host: String
 ) {
     DUCKDUCKGO(
         displayName = "DuckDuckGo",
+        shortLabel = "DuckDuckGo",
         searchUrlTemplate = "https://duckduckgo.com/?q=%s",
         host = "duckduckgo.com"
     ),
+    DUCKDUCKGO_ONION(
+        displayName = "DuckDuckGo Onion (.onion)",
+        shortLabel = "DDG .onion",
+        searchUrlTemplate = "https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q=%s",
+        host = "duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion"
+    ),
     STARTPAGE(
         displayName = "Startpage",
+        shortLabel = "Startpage",
         searchUrlTemplate = "https://www.startpage.com/sp/search?query=%s",
         host = "startpage.com"
     ),
     SEARXNG(
         displayName = "SearXNG",
+        shortLabel = "SearXNG",
         searchUrlTemplate = "https://searx.be/search?q=%s",
         host = "searx.be"
     ),
     BRAVE(
         displayName = "Brave Search",
+        shortLabel = "Brave",
         searchUrlTemplate = "https://search.brave.com/search?q=%s",
         host = "search.brave.com"
     ),
     GOOGLE(
         displayName = "Google",
+        shortLabel = "Google",
         searchUrlTemplate = "https://www.google.com/search?q=%s",
         host = "google.com"
     )
@@ -83,5 +95,6 @@ data class UserPreferences(
     val screenSecurityEnabled: Boolean = true,
     val shieldDisabledHosts: Set<String> = emptySet(),
     val forceDarkWebsites: Boolean = false,
-    val pageZoomPercent: Int = 100
+    val pageZoomPercent: Int = 100,
+    val onionOnlyMode: Boolean = false
 )

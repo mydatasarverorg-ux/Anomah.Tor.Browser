@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AnomahDatabase
 import com.example.data.local.BrowserRepository
 import com.example.data.local.DownloadEntity
+import com.example.data.prefs.SearchEngine
 import com.example.data.prefs.UserPreferences
 import com.example.data.prefs.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
@@ -123,5 +124,39 @@ class ExampleRobolectricTest {
         assertFalse(disabledState.httpsOnlyMode)
         assertFalse(disabledState.resistFingerprinting)
         assertFalse(disabledState.aggressiveAdBlock)
+    }
+
+    @Test
+    fun `onion only mode and duckduckgo onion search persist cleanly`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = UserPreferencesRepository(context)
+
+        assertFalse(UserPreferences().onionOnlyMode)
+        assertTrue(SearchEngine.DUCKDUCKGO_ONION.host.endsWith(".onion"))
+
+        prefsRepo.setOnionOnlyMode(true)
+        prefsRepo.setSearchEngine(SearchEngine.DUCKDUCKGO_ONION)
+        val active = prefsRepo.preferencesFlow.first()
+        assertTrue(active.onionOnlyMode)
+        assertEquals(SearchEngine.DUCKDUCKGO_ONION, active.searchEngine)
+
+        prefsRepo.setOnionOnlyMode(false)
+        assertFalse(prefsRepo.preferencesFlow.first().onionOnlyMode)
+    }
+
+    @Test
+    fun `custom onion shortcuts default to http scheme`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AnomahDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val repo = BrowserRepository(db.anomahDao(), UserPreferencesRepository(context))
+
+        repo.addShortcut("My Onion", "example1234567.onion")
+        val added = repo.shortcuts.first().first { it.title == "My Onion" }
+        assertEquals("http://example1234567.onion", added.url)
+        assertEquals("ONION", added.badge)
+
+        db.close()
     }
 }
