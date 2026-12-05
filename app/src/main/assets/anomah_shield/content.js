@@ -1,7 +1,8 @@
 (function () {
   let shieldEnabled = true;
-  let aggressiveAdBlock = true;
+  let aggressiveAdBlock = false;
   let siteWhitelisted = false;
+  let coreAdSet = new Set();
   let aggressiveSet = new Set();
 
   function normalizeHost(hostname) {
@@ -38,12 +39,13 @@
     if (typeof originalOpen !== "function") return;
     try {
       window.open = function (url, target, features) {
-        if (shieldEnabled && aggressiveAdBlock && !siteWhitelisted && typeof url === "string" && url.length > 0) {
+        if (shieldEnabled && !siteWhitelisted && typeof url === "string" && url.length > 0) {
           try {
             const parsed = new URL(url, window.location.href);
             const looksLikePopAd =
-              matchesSet(parsed.hostname, aggressiveSet) ||
-              /popunder|adclick|doubleclick|googlesyndication/i.test(url);
+              matchesSet(parsed.hostname, coreAdSet) ||
+              (aggressiveAdBlock && matchesSet(parsed.hostname, aggressiveSet)) ||
+              /popunder|adclick|doubleclick|googlesyndication|adsterra|propellerads/i.test(url);
             if (looksLikePopAd) {
               try {
                 browser.runtime.sendMessage({
@@ -63,7 +65,7 @@
   }
 
   function skipYouTubeInlineAds() {
-    if (!shieldEnabled || !aggressiveAdBlock || siteWhitelisted) return;
+    if (!shieldEnabled || siteWhitelisted || window !== window.top) return;
     const host = (window.location && window.location.hostname) || "";
     if (!host.endsWith("youtube.com")) return;
 
@@ -90,7 +92,16 @@
       trySkip();
     }
 
-    const observer = new MutationObserver(() => trySkip());
+    // Throttle DOM checks so YouTube scrolling and video playback remain fluid on mobile
+    let scheduled = false;
+    const observer = new MutationObserver(() => {
+      if (scheduled) return;
+      scheduled = true;
+      setTimeout(() => {
+        scheduled = false;
+        trySkip();
+      }, 350);
+    });
     const root = document.documentElement;
     if (root) {
       observer.observe(root, { childList: true, subtree: true });
@@ -102,7 +113,7 @@
     const match = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/i);
     if (!match) return null;
     const a = match[4] !== undefined ? parseFloat(match[4]) : 1;
-    if (a === 0) return null; // transparent -> treat as default light canvas
+    if (a === 0) return null;
     const r = parseInt(match[1], 10) / 255;
     const g = parseInt(match[2], 10) / 255;
     const b = parseInt(match[3], 10) / 255;
@@ -119,7 +130,6 @@
         const bodyStyle = document.body ? window.getComputedStyle(document.body).backgroundColor : "";
         const htmlStyle = document.documentElement ? window.getComputedStyle(document.documentElement).backgroundColor : "";
         const lum = parseRgbLuminance(bodyStyle) ?? parseRgbLuminance(htmlStyle);
-        // If page already natively renders a dark background, leave it crisp without double-inverting
         if (lum !== null && lum < 0.42) {
           return;
         }
@@ -175,29 +185,15 @@
             return;
           }
 
+          if (Array.isArray(cfg.coreAdDomains)) {
+            coreAdSet = new Set(cfg.coreAdDomains);
+          }
           if (Array.isArray(cfg.aggressiveDomains)) {
             aggressiveSet = new Set(cfg.aggressiveDomains);
           }
 
-          // Neutralize navigator.sendBeacon telemetry beacons and battery fingerprinting API on protected sites
-          try {
-            Object.defineProperty(Navigator.prototype, "sendBeacon", {
-              value: function () { return false; },
-              configurable: false,
-              writable: false
-            });
-          } catch (_) {}
-          try {
-            if ("getBattery" in Navigator.prototype) {
-              Object.defineProperty(Navigator.prototype, "getBattery", {
-                value: function () {
-                  return Promise.reject(new DOMException("Disabled by Anomah Shield", "NotAllowedError"));
-                }
-              });
-            }
-          } catch (_) {}
-
-          if (aggressiveAdBlock && cfg.cosmeticCss) {
+          // Always hide ad containers & skip inline YouTube ads when Shield is active (zero ad annoyance)
+          if (cfg.cosmeticCss) {
             if (document.documentElement || document.head) {
               injectCosmeticCss(cfg.cosmeticCss);
             } else {
@@ -207,7 +203,27 @@
                 { once: true }
               );
             }
-            skipYouTubeInlineAds();
+          }
+          skipYouTubeInlineAds();
+
+          // Extra strict telemetry/battery API neutralization only when Aggressive mode is enabled
+          if (aggressiveAdBlock) {
+            try {
+              Object.defineProperty(Navigator.prototype, "sendBeacon", {
+                value: function () { return false; },
+                configurable: false,
+                writable: false
+              });
+            } catch (_) {}
+            try {
+              if ("getBattery" in Navigator.prototype) {
+                Object.defineProperty(Navigator.prototype, "getBattery", {
+                  value: function () {
+                    return Promise.reject(new DOMException("Disabled by Anomah Shield", "NotAllowedError"));
+                  }
+                });
+              }
+            } catch (_) {}
           }
         })
         .catch(() => {});

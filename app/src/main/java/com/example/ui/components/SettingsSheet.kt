@@ -345,7 +345,7 @@ fun SettingsModalSheet(
                                     SettingsSwitchRow(
                                         icon = AnomahIcons.Shield,
                                         title = "Tracking & Ad Shield",
-                                        subtitle = "Strict Enhanced Tracking Protection and offline filter",
+                                        subtitle = "Blocks ads, pop-ups & trackers automatically (Strict ETP)",
                                         checked = preferences.trackingShieldEnabled,
                                         onCheckedChange = onToggleTrackingShield,
                                         tag = "settings_tracking_shield"
@@ -353,8 +353,8 @@ fun SettingsModalSheet(
                                     HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                     SettingsSwitchRow(
                                         icon = AnomahIcons.Security,
-                                        title = "Aggressive Ad & Pop-up Blocker",
-                                        subtitle = "Block banner slots, pop-unders, video ads & UTM params",
+                                        title = "Strict Heuristic & Telemetry Filter",
+                                        subtitle = "Extra URL heuristics & analytics script blocking (off by default for speed)",
                                         checked = preferences.trackingShieldEnabled && preferences.aggressiveAdBlock,
                                         onCheckedChange = onToggleAggressiveAdBlock,
                                         tag = "settings_aggressive_adblock"
@@ -363,7 +363,7 @@ fun SettingsModalSheet(
                                     SettingsSwitchRow(
                                         icon = Icons.Rounded.Lock,
                                         title = "HTTPS-Only Mode",
-                                        subtitle = "Automatically upgrade clearnet sites to HTTPS",
+                                        subtitle = "Force HTTPS upgrades on clearnet sites (off by default for speed)",
                                         checked = preferences.httpsOnlyMode,
                                         onCheckedChange = onToggleHttpsOnly,
                                         tag = "settings_https_only"
@@ -372,7 +372,7 @@ fun SettingsModalSheet(
                                     SettingsSwitchRow(
                                         icon = AnomahIcons.Fingerprint,
                                         title = "Anti-Fingerprinting (RFP)",
-                                        subtitle = "Standardize viewport, timezone and canvas output",
+                                        subtitle = "Harden viewport, timezone & JS timers (off by default for speed)",
                                         checked = preferences.resistFingerprinting,
                                         onCheckedChange = onToggleResistFingerprinting,
                                         tag = "settings_rfp"

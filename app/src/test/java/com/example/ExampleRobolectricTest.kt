@@ -7,10 +7,12 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AnomahDatabase
 import com.example.data.local.BrowserRepository
 import com.example.data.local.DownloadEntity
+import com.example.data.prefs.UserPreferences
 import com.example.data.prefs.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,5 +89,39 @@ class ExampleRobolectricTest {
         assertTrue(repo.downloads.first().isEmpty())
 
         db.close()
+    }
+
+    @Test
+    fun `default preferences keep core shield on and speed-impacting extras off`() {
+        val defaults = UserPreferences()
+        assertTrue(defaults.trackingShieldEnabled)
+        assertTrue(defaults.webrtcLockEnabled)
+        assertTrue(defaults.screenSecurityEnabled)
+        assertTrue(defaults.autoConnectTor)
+        assertFalse(defaults.aggressiveAdBlock)
+        assertFalse(defaults.httpsOnlyMode)
+        assertFalse(defaults.resistFingerprinting)
+    }
+
+    @Test
+    fun `optional privacy toggles persist on and off states in datastore`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = UserPreferencesRepository(context)
+
+        prefsRepo.setHttpsOnly(true)
+        prefsRepo.setResistFingerprinting(true)
+        prefsRepo.setAggressiveAdBlock(true)
+        val enabledState = prefsRepo.preferencesFlow.first()
+        assertTrue(enabledState.httpsOnlyMode)
+        assertTrue(enabledState.resistFingerprinting)
+        assertTrue(enabledState.aggressiveAdBlock)
+
+        prefsRepo.setHttpsOnly(false)
+        prefsRepo.setResistFingerprinting(false)
+        prefsRepo.setAggressiveAdBlock(false)
+        val disabledState = prefsRepo.preferencesFlow.first()
+        assertFalse(disabledState.httpsOnlyMode)
+        assertFalse(disabledState.resistFingerprinting)
+        assertFalse(disabledState.aggressiveAdBlock)
     }
 }

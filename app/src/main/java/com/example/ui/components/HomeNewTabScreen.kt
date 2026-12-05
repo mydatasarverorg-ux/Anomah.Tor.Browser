@@ -169,7 +169,7 @@ fun HomeNewTabScreen(
                         )
                         Text(
                             text = if (preferences.trackingShieldEnabled) {
-                                if (preferences.aggressiveAdBlock) "Shield Active" else "Shield Standard"
+                                if (preferences.aggressiveAdBlock) "Shield Strict" else "Shield Active"
                             } else {
                                 "Shield Off"
                             },

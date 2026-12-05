@@ -37,7 +37,7 @@ class GeckoEngineManager(private val context: Context) {
     private var lastShieldEnabled: Boolean = true
 
     @Volatile
-    private var lastAggressiveAdBlock: Boolean = true
+    private var lastAggressiveAdBlock: Boolean = false
 
     @Volatile
     private var lastForceDarkWebsites: Boolean = false
@@ -46,6 +46,8 @@ class GeckoEngineManager(private val context: Context) {
     private var lastDisabledHosts: Set<String> = emptySet()
 
     var onTrackerBlocked: ((host: String) -> Unit)? = null
+
+    fun hasRuntime(): Boolean = geckoRuntime != null
 
     @Synchronized
     fun getOrCreateRuntime(prefs: UserPreferences, socksPort: Int): GeckoRuntime {
@@ -123,6 +125,25 @@ class GeckoEngineManager(private val context: Context) {
             disabledHosts = prefs.shieldDisabledHosts,
             socksPort = lastSocksPort
         )
+    }
+
+    fun applyPendingPreferences(prefs: UserPreferences, socksPort: Int) {
+        if (socksPort > 0) {
+            lastSocksPort = socksPort
+        }
+        val existing = geckoRuntime
+        if (existing != null) {
+            applyRuntimePreferences(existing, prefs, lastSocksPort)
+        } else {
+            writeGeckoConfigYaml(prefs, lastSocksPort)
+            updateShieldConfig(
+                shieldEnabled = prefs.trackingShieldEnabled,
+                aggressiveAdBlock = prefs.aggressiveAdBlock,
+                forceDarkWebsites = prefs.forceDarkWebsites,
+                disabledHosts = prefs.shieldDisabledHosts,
+                socksPort = lastSocksPort
+            )
+        }
     }
 
     private fun resolveGeckoColorScheme(prefs: UserPreferences): Int {
@@ -435,6 +456,7 @@ class GeckoEngineManager(private val context: Context) {
             appendLine("  javascript.options.ion: ${prefs.securityLevel == SecurityLevel.STANDARD}")
             appendLine("  browser.cache.disk.enable: false")
             appendLine("  browser.cache.memory.enable: true")
+            appendLine("  browser.cache.memory.capacity: 65536")
         }
         yamlFile.writeText(yaml)
         return yamlFile

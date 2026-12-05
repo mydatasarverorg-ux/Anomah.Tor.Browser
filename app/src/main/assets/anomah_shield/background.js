@@ -1,6 +1,6 @@
 (function () {
   let shieldEnabled = true;
-  let aggressiveAdBlock = true;
+  let aggressiveAdBlock = false;
   let forceDarkWebsites = false;
   let disabledHosts = new Set();
   let socksPortOverride = 0;
@@ -8,6 +8,7 @@
   const filters = (typeof globalThis !== "undefined" && globalThis.AnomahShieldFilters) || {};
   const coreSet = filters.CORE_TRACKER_SET || new Set();
   const aggressiveSet = filters.AGGRESSIVE_AD_SET || new Set();
+  const coreAdPatterns = filters.CORE_AD_URL_PATTERNS || [];
   const aggressivePatterns = filters.AGGRESSIVE_URL_PATTERNS || [];
   const cosmeticCss = filters.COSMETIC_CSS || "";
 
@@ -31,21 +32,15 @@
   }
 
   function isSiteDisabled(pageHost) {
-    return matchesDomainSet(pageHost, disabledHosts);
+    return disabledHosts.size > 0 && matchesDomainSet(pageHost, disabledHosts);
   }
 
-  function matchesAggressivePattern(url, resourceType) {
-    if (!aggressiveAdBlock || !url) return false;
-    // Never break primary HTML document navigation via generic path heuristics
+  function matchesPatternList(url, resourceType, patterns, allowMainFrameFirst) {
+    if (!url || patterns.length === 0) return false;
     const isSubresource = resourceType && resourceType !== "main_frame";
-    for (let i = 0; i < aggressivePatterns.length; i++) {
-      const pattern = aggressivePatterns[i];
-      if (i === aggressivePatterns.length - 1) {
-        // Query-param tracking pattern only logs/blocks known tracking beacons, skip main_frame HTML so links stay clickable
-        if (!isSubresource) continue;
-      }
-      if (pattern.test(url)) {
-        return isSubresource || i === 0;
+    for (let i = 0; i < patterns.length; i++) {
+      if (patterns[i].test(url)) {
+        return isSubresource || (allowMainFrameFirst && i === 0);
       }
     }
     return false;
@@ -59,6 +54,37 @@
         host: host || "tracker",
         url: url || ""
       });
+    } catch (_) {}
+  }
+
+  // Register proxy.onRequest ONLY when Tor switches SOCKS port after GeckoRuntime startup.
+  // Keeping it unregistered during normal operation eliminates JS IPC round-trips on every request.
+  let proxyListenerRegistered = false;
+  function proxyRequestHandler() {
+    if (socksPortOverride > 0) {
+      return {
+        type: "socks",
+        host: "127.0.0.1",
+        port: socksPortOverride,
+        proxyDNS: true
+      };
+    }
+    return undefined;
+  }
+
+  function syncProxyListener() {
+    try {
+      if (!browser.proxy || !browser.proxy.onRequest) return;
+      if (socksPortOverride > 0 && !proxyListenerRegistered) {
+        browser.proxy.onRequest.addListener(
+          proxyRequestHandler,
+          { urls: ["<all_urls>"] }
+        );
+        proxyListenerRegistered = true;
+      } else if (socksPortOverride <= 0 && proxyListenerRegistered) {
+        browser.proxy.onRequest.removeListener(proxyRequestHandler);
+        proxyListenerRegistered = false;
+      }
     } catch (_) {}
   }
 
@@ -81,31 +107,12 @@
       }
       if (typeof msg.socksPortOverride === "number") {
         socksPortOverride = msg.socksPortOverride;
+        syncProxyListener();
       }
     });
   } catch (e) {
     // Native messaging bridge optional until attached
   }
-
-  // Live Tor SOCKS5 proxy fallback if Tor switches port after GeckoRuntime initialization
-  try {
-    if (browser.proxy && browser.proxy.onRequest) {
-      browser.proxy.onRequest.addListener(
-        () => {
-          if (socksPortOverride > 0) {
-            return {
-              type: "socks",
-              host: "127.0.0.1",
-              port: socksPortOverride,
-              proxyDNS: true
-            };
-          }
-          return undefined;
-        },
-        { urls: ["<all_urls>"] }
-      );
-    }
-  } catch (_) {}
 
   // Provide current Shield & appearance config to document_start content scripts
   if (browser.runtime && browser.runtime.onMessage) {
@@ -117,8 +124,9 @@
           aggressiveAdBlock: aggressiveAdBlock,
           forceDarkWebsites: forceDarkWebsites,
           disabledHosts: Array.from(disabledHosts),
-          cosmeticCss: cosmeticCss,
-          aggressiveDomains: Array.from(aggressiveSet)
+          cosmeticCss: shieldEnabled ? cosmeticCss : "",
+          coreAdDomains: shieldEnabled ? Array.from(coreSet) : [],
+          aggressiveDomains: shieldEnabled && aggressiveAdBlock ? Array.from(aggressiveSet) : []
         });
       }
       if (msg.type === "popup_blocked" && shieldEnabled && !isSiteDisabled(msg.pageHost || "")) {
@@ -132,26 +140,35 @@
       if (!shieldEnabled) {
         return {};
       }
+      const rawUrl = details.url;
+      if (!rawUrl || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) {
+        return {};
+      }
       try {
-        const parsed = new URL(details.url);
+        const parsed = new URL(rawUrl);
         const host = parsed.hostname;
-        const pageUrlStr = details.documentUrl || details.originUrl || details.url;
-        const pageHost = new URL(pageUrlStr).hostname;
-        if (isSiteDisabled(pageHost)) {
-          return {};
+        if (disabledHosts.size > 0) {
+          const pageUrlStr = details.documentUrl || details.originUrl || rawUrl;
+          const pageHost = new URL(pageUrlStr).hostname;
+          if (isSiteDisabled(pageHost)) {
+            return {};
+          }
         }
 
-        const isCoreHit = matchesDomainSet(host, coreSet);
-        const isAggressiveDomainHit = aggressiveAdBlock && matchesDomainSet(host, aggressiveSet);
-        const isAggressiveUrlHit = matchesAggressivePattern(details.url, details.type);
-
-        if (isCoreHit || isAggressiveDomainHit || isAggressiveUrlHit) {
-          notifyHostBlocked(
-            isAggressiveDomainHit || isAggressiveUrlHit ? "ad_blocked" : "tracker_blocked",
-            host,
-            details.url
-          );
+        const isCoreHit = matchesDomainSet(host, coreSet) ||
+          matchesPatternList(rawUrl, details.type, coreAdPatterns, true);
+        if (isCoreHit) {
+          notifyHostBlocked("ad_blocked", host, rawUrl);
           return { cancel: true };
+        }
+
+        if (aggressiveAdBlock) {
+          const isAggressiveHit = matchesDomainSet(host, aggressiveSet) ||
+            matchesPatternList(rawUrl, details.type, aggressivePatterns, false);
+          if (isAggressiveHit) {
+            notifyHostBlocked("ad_blocked", host, rawUrl);
+            return { cancel: true };
+          }
         }
       } catch (_) {}
       return {};

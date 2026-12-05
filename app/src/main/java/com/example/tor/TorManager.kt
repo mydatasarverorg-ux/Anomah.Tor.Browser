@@ -27,11 +27,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import net.freehaven.tor.control.RawEventListener
 import net.freehaven.tor.control.TorControlConnection
 import org.torproject.jni.TorService
 import java.io.File
 import java.net.ServerSocket
+import java.util.concurrent.ConcurrentHashMap
 
 class TorManager(private val context: Context) {
 
@@ -61,6 +64,12 @@ class TorManager(private val context: Context) {
 
     private var activeBridgeType: BridgeType = BridgeType.NONE
     private var activeCustomBridges: String = ""
+
+    private val circuitRefreshMutex = Mutex()
+    private val relayAddressCache = ConcurrentHashMap<String, String>()
+
+    @Volatile
+    private var lastAutoCircuitRefreshAtMs: Long = 0L
 
     private val bootstrapProgressRegex = Regex("""PROGRESS=(\d+)""")
     private val bootstrapSummaryRegex = Regex("""SUMMARY="([^"]+)"""")
@@ -113,7 +122,7 @@ class TorManager(private val context: Context) {
                         errorMessage = null
                     )
                 }
-                scope.launch(Dispatchers.IO) { refreshCircuitsInternal() }
+                scope.launch(Dispatchers.IO) { refreshCircuitsInternal(force = true) }
             }
             TorService.STATUS_STARTING -> {
                 if (isIntentionalStop) return
@@ -158,8 +167,14 @@ class TorManager(private val context: Context) {
         when (keyword) {
             "STATUS_CLIENT" -> parseStatusClientEvent(data)
             "CIRC" -> {
-                if (data.contains("BUILT") || data.contains("CLOSED") || data.contains("FAILED")) {
-                    scope.launch(Dispatchers.IO) { refreshCircuitsInternal() }
+                if (_torState.value.status == TorConnectionStatus.CONNECTED &&
+                    (data.contains("BUILT") || data.contains("CLOSED") || data.contains("FAILED"))
+                ) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastAutoCircuitRefreshAtMs >= 1500L) {
+                        lastAutoCircuitRefreshAtMs = now
+                        scope.launch(Dispatchers.IO) { refreshCircuitsInternal(force = false) }
+                    }
                 }
             }
             "NOTICE", "WARN", "ERR" -> {
@@ -494,7 +509,7 @@ class TorManager(private val context: Context) {
             conn.signal("NEWNYM")
             appendLog("[CONTROL] SIGNAL NEWNYM issued — rotating circuits")
             delay(450)
-            refreshCircuitsInternal()
+            refreshCircuitsInternal(force = true)
             true
         } catch (e: Exception) {
             Log.e(TAG, "NEWNYM signal failed", e)
@@ -503,7 +518,7 @@ class TorManager(private val context: Context) {
     }
 
     suspend fun refreshCircuits() = withContext(Dispatchers.IO) {
-        refreshCircuitsInternal()
+        refreshCircuitsInternal(force = true)
     }
 
     private fun startControlPortMonitor(sessionToken: Long) {
@@ -563,7 +578,7 @@ class TorManager(private val context: Context) {
 
                 val currentState = _torState.value
                 if (currentState.status == TorConnectionStatus.CONNECTED) {
-                    refreshCircuitsInternal()
+                    refreshCircuitsInternal(force = true)
                     break
                 }
 
@@ -643,20 +658,23 @@ class TorManager(private val context: Context) {
         }
     }
 
-    private fun refreshCircuitsInternal() {
-        val conn = controlConnection ?: return
-        val rawCircuits = runCatching { conn.getInfo("circuit-status") }.getOrNull() ?: return
-        val parsed = rawCircuits.lines()
-            .filter { it.isNotBlank() }
-            .mapNotNull { line -> parseCircuitLine(conn, line) }
-            .filter { it.status == "BUILT" && it.nodes.isNotEmpty() }
+    private suspend fun refreshCircuitsInternal(force: Boolean = false) {
+        if (!force && circuitRefreshMutex.isLocked) return
+        circuitRefreshMutex.withLock {
+            val conn = controlConnection ?: return
+            val rawCircuits = runCatching { conn.getInfo("circuit-status") }.getOrNull() ?: return
+            val parsed = rawCircuits.lines()
+                .filter { it.isNotBlank() }
+                .mapNotNull { line -> parseCircuitLine(conn, line) }
+                .filter { it.status == "BUILT" && it.nodes.isNotEmpty() }
 
-        _torState.update { state ->
-            val preferred = parsed.firstOrNull { it.nodes.size >= 3 } ?: parsed.firstOrNull()
-            state.copy(
-                activeCircuits = parsed,
-                primaryCircuit = preferred
-            )
+            _torState.update { state ->
+                val preferred = parsed.firstOrNull { it.nodes.size >= 3 } ?: parsed.firstOrNull()
+                state.copy(
+                    activeCircuits = parsed,
+                    primaryCircuit = preferred
+                )
+            }
         }
     }
 
@@ -694,11 +712,19 @@ class TorManager(private val context: Context) {
 
     private fun lookupRelayAddress(conn: TorControlConnection, fingerprint: String): String {
         val cleanFp = fingerprint.removePrefix("$")
+        relayAddressCache[cleanFp]?.let { return it }
         val ns = runCatching { conn.getInfo("ns/id/$cleanFp") }.getOrNull() ?: return "Tor Relay"
         val rLine = ns.lines().firstOrNull { it.startsWith("r ") } ?: return "Tor Relay"
         val tokens = rLine.split(" ")
         val ip = tokens.getOrNull(6)
-        return ip ?: "Tor Relay"
+        if (!ip.isNullOrBlank()) {
+            if (relayAddressCache.size > 300) {
+                relayAddressCache.clear()
+            }
+            relayAddressCache[cleanFp] = ip
+            return ip
+        }
+        return "Tor Relay"
     }
 
     private fun resolveSocksPort(): Int {
@@ -760,7 +786,7 @@ class TorManager(private val context: Context) {
                 appendLine("ClientOnly 1")
                 appendLine("DormantCanceledByStartup 1")
                 appendLine("LearnCircuitBuildTimeout 1")
-                appendLine("CircuitBuildTimeout 45")
+                appendLine("CircuitBuildTimeout 60")
 
                 when (bridgeType) {
                     BridgeType.NONE -> {

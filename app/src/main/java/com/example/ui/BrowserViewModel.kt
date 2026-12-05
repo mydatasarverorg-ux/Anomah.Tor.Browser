@@ -603,12 +603,26 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setHttpsOnly(enabled: Boolean) = viewModelScope.launch {
         repository.preferences.setHttpsOnly(enabled)
+        val runtimeActive = geckoManager.hasRuntime()
         syncGeckoSettings()
+        _statusBanner.value = when {
+            runtimeActive && enabled -> "HTTPS-Only saved (restart app to apply to active engine)"
+            runtimeActive && !enabled -> "HTTPS-Only disabled (restart app to apply to active engine)"
+            enabled -> "HTTPS-Only Mode enabled"
+            else -> "HTTPS-Only Mode disabled"
+        }
     }
 
     fun setResistFingerprinting(enabled: Boolean) = viewModelScope.launch {
         repository.preferences.setResistFingerprinting(enabled)
+        val runtimeActive = geckoManager.hasRuntime()
         syncGeckoSettings()
+        _statusBanner.value = when {
+            runtimeActive && enabled -> "Anti-Fingerprinting saved (restart app to apply to active engine)"
+            runtimeActive && !enabled -> "Anti-Fingerprinting disabled (restart app to apply to active engine)"
+            enabled -> "Anti-Fingerprinting enabled"
+            else -> "Anti-Fingerprinting disabled"
+        }
     }
 
     fun setWebRtcLock(enabled: Boolean) = viewModelScope.launch {
@@ -862,8 +876,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private suspend fun syncGeckoSettings() {
         val latest = repository.userPreferences.first()
-        val runtime = geckoManager.getOrCreateRuntime(latest, torState.value.socksPort)
-        geckoManager.applyRuntimePreferences(runtime, latest, torState.value.socksPort)
+        geckoManager.applyPendingPreferences(latest, torState.value.socksPort)
         _tabs.value.forEach { tab ->
             val session = sessionMap[tab.id] ?: return@forEach
             if (session.isOpen) {

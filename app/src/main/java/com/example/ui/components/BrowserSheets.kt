@@ -945,7 +945,7 @@ fun ShieldPanelModalSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Tracking & Ad Shield", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Strict ETP + offline tracker & ad domain blocking",
+                                text = "Blocks ads, pop-ups, video ads & trackers automatically",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -966,9 +966,9 @@ fun ShieldPanelModalSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Aggressive Ad & Pop-up Blocker", style = MaterialTheme.typography.titleSmall)
+                            Text("Strict Heuristic & Telemetry Filter", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Hide banner slots, block pop-unders, video ads & UTM tracking",
+                                text = "Extra URL heuristics & analytics blocking (optional)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
