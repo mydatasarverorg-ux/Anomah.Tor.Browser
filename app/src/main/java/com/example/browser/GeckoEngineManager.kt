@@ -2,10 +2,15 @@ package com.example.browser
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.example.data.prefs.AppThemeMode
 import com.example.data.prefs.SecurityLevel
 import com.example.data.prefs.UserPreferences
+import com.example.data.prefs.UserPreferencesRepository
+import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoRuntime
@@ -25,6 +30,7 @@ class GeckoEngineManager(private val context: Context) {
     @Volatile
     private var shieldPort: WebExtension.Port? = null
 
+    private var initialRuntimeSocksPort: Int = 9050
     private var lastSocksPort: Int = 9050
 
     @Volatile
@@ -33,42 +39,73 @@ class GeckoEngineManager(private val context: Context) {
     @Volatile
     private var lastAggressiveAdBlock: Boolean = true
 
+    @Volatile
+    private var lastForceDarkWebsites: Boolean = false
+
+    @Volatile
+    private var lastDisabledHosts: Set<String> = emptySet()
+
     var onTrackerBlocked: ((host: String) -> Unit)? = null
 
     @Synchronized
     fun getOrCreateRuntime(prefs: UserPreferences, socksPort: Int): GeckoRuntime {
+        val effectivePort = if (socksPort > 0) socksPort else lastSocksPort
         val existing = geckoRuntime
         if (existing != null) {
-            applyRuntimePreferences(existing, prefs)
+            lastSocksPort = effectivePort
+            applyRuntimePreferences(existing, prefs, effectivePort)
             return existing
         }
 
-        lastSocksPort = socksPort
-        val configFile = writeGeckoConfigYaml(prefs, socksPort)
+        initialRuntimeSocksPort = effectivePort
+        lastSocksPort = effectivePort
+        val configFile = writeGeckoConfigYaml(prefs, effectivePort)
 
         val contentBlocking = buildContentBlockingSettings(prefs)
         val settings = GeckoRuntimeSettings.Builder()
             .configFilePath(configFile.absolutePath)
             .contentBlocking(contentBlocking)
             .javaScriptEnabled(prefs.securityLevel != SecurityLevel.SAFEST)
+            .automaticFontSizeAdjustment(prefs.pageZoomPercent == 100)
+            .fontSizeFactor(prefs.pageZoomPercent / 100f)
+            .preferredColorScheme(resolveGeckoColorScheme(prefs))
             .remoteDebuggingEnabled(false)
             .consoleOutput(false)
             .build()
 
         val runtime = GeckoRuntime.create(context.applicationContext, settings)
         geckoRuntime = runtime
-        installBuiltInShieldExtension(runtime, prefs.trackingShieldEnabled, prefs.aggressiveAdBlock)
+        installBuiltInShieldExtension(
+            runtime = runtime,
+            initialEnabled = prefs.trackingShieldEnabled,
+            initialAggressive = prefs.aggressiveAdBlock,
+            initialForceDark = prefs.forceDarkWebsites,
+            initialDisabledHosts = prefs.shieldDisabledHosts
+        )
         return runtime
     }
 
-    fun applyRuntimePreferences(runtime: GeckoRuntime, prefs: UserPreferences) {
+    fun applyRuntimePreferences(
+        runtime: GeckoRuntime,
+        prefs: UserPreferences,
+        socksPort: Int = lastSocksPort
+    ) {
+        if (socksPort > 0) {
+            lastSocksPort = socksPort
+        }
         runtime.settings.javaScriptEnabled = prefs.securityLevel != SecurityLevel.SAFEST
+        runtime.settings.setAutomaticFontSizeAdjustment(prefs.pageZoomPercent == 100)
+        runtime.settings.setFontSizeFactor(prefs.pageZoomPercent / 100f)
+        runtime.settings.setPreferredColorScheme(resolveGeckoColorScheme(prefs))
         val cb = runtime.settings.contentBlocking
         cb.setEnhancedTrackingProtectionLevel(
             if (prefs.trackingShieldEnabled) ContentBlocking.EtpLevel.STRICT
             else ContentBlocking.EtpLevel.NONE
         )
-        cb.setCookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS)
+        cb.setCookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+        cb.setCookieBehaviorPrivateMode(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+        cb.setCookiePurging(true)
+        cb.setQueryParameterStrippingPrivateBrowsingEnabled(prefs.trackingShieldEnabled)
         cb.setAntiTracking(
             if (prefs.trackingShieldEnabled) {
                 ContentBlocking.AntiTracking.DEFAULT or ContentBlocking.AntiTracking.STP
@@ -79,31 +116,107 @@ class GeckoEngineManager(private val context: Context) {
 
         // Update YAML for next cold runtime start as well
         writeGeckoConfigYaml(prefs, lastSocksPort)
-        updateShieldConfig(prefs.trackingShieldEnabled, prefs.aggressiveAdBlock)
+        updateShieldConfig(
+            shieldEnabled = prefs.trackingShieldEnabled,
+            aggressiveAdBlock = prefs.aggressiveAdBlock,
+            forceDarkWebsites = prefs.forceDarkWebsites,
+            disabledHosts = prefs.shieldDisabledHosts,
+            socksPort = lastSocksPort
+        )
     }
 
-    fun updateShieldConfig(shieldEnabled: Boolean, aggressiveAdBlock: Boolean) {
+    private fun resolveGeckoColorScheme(prefs: UserPreferences): Int {
+        if (prefs.forceDarkWebsites) return GeckoRuntimeSettings.COLOR_SCHEME_DARK
+        return when (prefs.themeMode) {
+            AppThemeMode.LIGHT -> GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+            AppThemeMode.SYSTEM -> {
+                val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                if (nightMask == Configuration.UI_MODE_NIGHT_YES) {
+                    GeckoRuntimeSettings.COLOR_SCHEME_DARK
+                } else {
+                    GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+                }
+            }
+            else -> GeckoRuntimeSettings.COLOR_SCHEME_DARK
+        }
+    }
+
+    fun syncSocksPort(prefs: UserPreferences, socksPort: Int) {
+        if (socksPort <= 0 || socksPort == lastSocksPort) return
+        lastSocksPort = socksPort
+        writeGeckoConfigYaml(prefs, socksPort)
+        updateShieldConfig(
+            shieldEnabled = prefs.trackingShieldEnabled,
+            aggressiveAdBlock = prefs.aggressiveAdBlock,
+            forceDarkWebsites = prefs.forceDarkWebsites,
+            disabledHosts = prefs.shieldDisabledHosts,
+            socksPort = socksPort
+        )
+    }
+
+    fun updateShieldConfig(
+        shieldEnabled: Boolean,
+        aggressiveAdBlock: Boolean,
+        forceDarkWebsites: Boolean = lastForceDarkWebsites,
+        disabledHosts: Set<String> = lastDisabledHosts,
+        socksPort: Int = lastSocksPort
+    ) {
         lastShieldEnabled = shieldEnabled
         lastAggressiveAdBlock = aggressiveAdBlock
+        lastForceDarkWebsites = forceDarkWebsites
+        lastDisabledHosts = disabledHosts
         val port = shieldPort ?: return
+        val overridePort = if (geckoRuntime != null && socksPort > 0 && socksPort != initialRuntimeSocksPort) {
+            socksPort
+        } else {
+            0
+        }
         runCatching {
             port.postMessage(
                 JSONObject()
                     .put("shieldEnabled", shieldEnabled)
                     .put("aggressiveAdBlock", aggressiveAdBlock)
+                    .put("forceDarkWebsites", forceDarkWebsites)
+                    .put("disabledHosts", JSONArray(disabledHosts.toList()))
+                    .put("socksPortOverride", overridePort)
             )
         }
+    }
+
+    fun isHostWhitelisted(host: String, disabledHosts: Set<String>): Boolean {
+        val clean = UserPreferencesRepository.normalizeHost(host)
+        if (clean.isEmpty() || disabledHosts.isEmpty()) return false
+        var current = clean
+        while (current.isNotEmpty()) {
+            if (disabledHosts.contains(current)) return true
+            val dot = current.indexOf('.')
+            if (dot == -1) break
+            current = current.substring(dot + 1)
+        }
+        return false
+    }
+
+    fun isShieldActiveForUrl(prefs: UserPreferences, url: String): Boolean {
+        if (!prefs.trackingShieldEnabled) return false
+        val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
+        return !isHostWhitelisted(host, prefs.shieldDisabledHosts)
     }
 
     fun createSession(
         prefs: UserPreferences,
         socksPort: Int,
-        desktopMode: Boolean
+        desktopMode: Boolean,
+        initialUrl: String = ""
     ): GeckoSession {
         val runtime = getOrCreateRuntime(prefs, socksPort)
+        val shieldActive = if (initialUrl.isBlank()) {
+            prefs.trackingShieldEnabled
+        } else {
+            isShieldActiveForUrl(prefs, initialUrl)
+        }
         val sessionSettings = GeckoSessionSettings.Builder()
             .usePrivateMode(true)
-            .useTrackingProtection(prefs.trackingShieldEnabled)
+            .useTrackingProtection(shieldActive)
             .userAgentMode(
                 if (desktopMode) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
                 else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
@@ -235,17 +348,24 @@ class GeckoEngineManager(private val context: Context) {
         return ContentBlocking.Settings.Builder()
             .enhancedTrackingProtectionLevel(etp)
             .antiTracking(antiTracking)
-            .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS)
+            .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+            .cookieBehaviorPrivateMode(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+            .cookiePurging(true)
+            .queryParameterStrippingPrivateBrowsingEnabled(prefs.trackingShieldEnabled)
             .build()
     }
 
     private fun installBuiltInShieldExtension(
         runtime: GeckoRuntime,
         initialEnabled: Boolean,
-        initialAggressive: Boolean
+        initialAggressive: Boolean,
+        initialForceDark: Boolean,
+        initialDisabledHosts: Set<String>
     ) {
         lastShieldEnabled = initialEnabled
         lastAggressiveAdBlock = initialAggressive
+        lastForceDarkWebsites = initialForceDark
+        lastDisabledHosts = initialDisabledHosts
 
         val portDelegate = object : WebExtension.PortDelegate {
             override fun onPortMessage(message: Any, port: WebExtension.Port) {
@@ -268,7 +388,13 @@ class GeckoEngineManager(private val context: Context) {
             override fun onConnect(port: WebExtension.Port) {
                 shieldPort = port
                 port.setDelegate(portDelegate)
-                updateShieldConfig(lastShieldEnabled, lastAggressiveAdBlock)
+                updateShieldConfig(
+                    shieldEnabled = lastShieldEnabled,
+                    aggressiveAdBlock = lastAggressiveAdBlock,
+                    forceDarkWebsites = lastForceDarkWebsites,
+                    disabledHosts = lastDisabledHosts,
+                    socksPort = lastSocksPort
+                )
             }
         }
 
@@ -300,6 +426,7 @@ class GeckoEngineManager(private val context: Context) {
             appendLine("  network.dns.disablePrefetch: true")
             appendLine("  network.prefetch-next: false")
             appendLine("  network.predictor.enabled: false")
+            appendLine("  network.cookie.cookieBehavior: 5")
             appendLine("  privacy.resistFingerprinting: ${prefs.resistFingerprinting}")
             appendLine("  media.peerconnection.enabled: ${!prefs.webrtcLockEnabled}")
             appendLine("  dom.security.https_only_mode: ${prefs.httpsOnlyMode}")

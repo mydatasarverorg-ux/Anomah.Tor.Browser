@@ -1,34 +1,19 @@
 (function () {
   let shieldEnabled = true;
   let aggressiveAdBlock = true;
+  let siteWhitelisted = false;
   let aggressiveSet = new Set();
 
-  // Neutralize navigator.sendBeacon telemetry beacons and battery fingerprinting API
-  try {
-    Object.defineProperty(Navigator.prototype, "sendBeacon", {
-      value: function () {
-        return false;
-      },
-      configurable: false,
-      writable: false
-    });
-  } catch (_) {}
+  function normalizeHost(hostname) {
+    if (!hostname) return "";
+    return hostname.toLowerCase().trim().replace(/^www\./, "");
+  }
 
-  try {
-    if ("getBattery" in Navigator.prototype) {
-      Object.defineProperty(Navigator.prototype, "getBattery", {
-        value: function () {
-          return Promise.reject(new DOMException("Disabled by Anomah Shield", "NotAllowedError"));
-        }
-      });
-    }
-  } catch (_) {}
-
-  function matchesDomain(hostname) {
-    if (!hostname || aggressiveSet.size === 0) return false;
-    let current = hostname.toLowerCase();
+  function matchesSet(hostname, domainSet) {
+    if (!hostname || domainSet.size === 0) return false;
+    let current = normalizeHost(hostname);
     while (current.length > 0) {
-      if (aggressiveSet.has(current)) return true;
+      if (domainSet.has(current)) return true;
       const dot = current.indexOf(".");
       if (dot === -1) break;
       current = current.slice(dot + 1);
@@ -53,17 +38,18 @@
     if (typeof originalOpen !== "function") return;
     try {
       window.open = function (url, target, features) {
-        if (shieldEnabled && aggressiveAdBlock && typeof url === "string" && url.length > 0) {
+        if (shieldEnabled && aggressiveAdBlock && !siteWhitelisted && typeof url === "string" && url.length > 0) {
           try {
             const parsed = new URL(url, window.location.href);
             const looksLikePopAd =
-              matchesDomain(parsed.hostname) ||
+              matchesSet(parsed.hostname, aggressiveSet) ||
               /popunder|adclick|doubleclick|googlesyndication/i.test(url);
             if (looksLikePopAd) {
               try {
                 browser.runtime.sendMessage({
                   type: "popup_blocked",
                   host: parsed.hostname || "pop-up",
+                  pageHost: (window.location && window.location.hostname) || "",
                   url: parsed.href
                 });
               } catch (_) {}
@@ -77,11 +63,12 @@
   }
 
   function skipYouTubeInlineAds() {
-    if (!shieldEnabled || !aggressiveAdBlock) return;
+    if (!shieldEnabled || !aggressiveAdBlock || siteWhitelisted) return;
     const host = (window.location && window.location.hostname) || "";
     if (!host.endsWith("youtube.com")) return;
 
     const trySkip = () => {
+      if (siteWhitelisted) return;
       try {
         const skipBtn = document.querySelector(
           ".ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern"
@@ -110,6 +97,59 @@
     }
   }
 
+  function parseRgbLuminance(colorStr) {
+    if (!colorStr) return null;
+    const match = colorStr.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/i);
+    if (!match) return null;
+    const a = match[4] !== undefined ? parseFloat(match[4]) : 1;
+    if (a === 0) return null; // transparent -> treat as default light canvas
+    const r = parseInt(match[1], 10) / 255;
+    const g = parseInt(match[2], 10) / 255;
+    const b = parseInt(match[3], 10) / 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function applyForceDarkIfLight() {
+    if (window !== window.top) return;
+    if (document.getElementById("anomah-force-dark-style")) return;
+
+    const checkAndInject = () => {
+      if (document.getElementById("anomah-force-dark-style")) return;
+      try {
+        const bodyStyle = document.body ? window.getComputedStyle(document.body).backgroundColor : "";
+        const htmlStyle = document.documentElement ? window.getComputedStyle(document.documentElement).backgroundColor : "";
+        const lum = parseRgbLuminance(bodyStyle) ?? parseRgbLuminance(htmlStyle);
+        // If page already natively renders a dark background, leave it crisp without double-inverting
+        if (lum !== null && lum < 0.42) {
+          return;
+        }
+      } catch (_) {}
+
+      const style = document.createElement("style");
+      style.id = "anomah-force-dark-style";
+      style.type = "text/css";
+      style.textContent = `
+        html {
+          filter: invert(0.91) hue-rotate(180deg) !important;
+          background: #121216 !important;
+        }
+        img, video, picture, canvas, iframe, [style*="background-image"] {
+          filter: invert(1) hue-rotate(180deg) !important;
+        }
+      `;
+      const target = document.head || document.documentElement;
+      if (target) {
+        target.appendChild(style);
+      }
+    };
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", checkAndInject, { once: true });
+    } else {
+      checkAndInject();
+    }
+  }
+
   installPopupGuard();
 
   try {
@@ -120,10 +160,44 @@
           if (!cfg) return;
           shieldEnabled = Boolean(cfg.shieldEnabled);
           aggressiveAdBlock = Boolean(cfg.aggressiveAdBlock);
+          const forceDarkWebsites = Boolean(cfg.forceDarkWebsites);
+          if (forceDarkWebsites) {
+            applyForceDarkIfLight();
+          }
+
+          const disabledSet = Array.isArray(cfg.disabledHosts)
+            ? new Set(cfg.disabledHosts.map(normalizeHost).filter(Boolean))
+            : new Set();
+          const currentHost = (window.location && window.location.hostname) || "";
+          siteWhitelisted = matchesSet(currentHost, disabledSet);
+
+          if (siteWhitelisted || !shieldEnabled) {
+            return;
+          }
+
           if (Array.isArray(cfg.aggressiveDomains)) {
             aggressiveSet = new Set(cfg.aggressiveDomains);
           }
-          if (shieldEnabled && aggressiveAdBlock && cfg.cosmeticCss) {
+
+          // Neutralize navigator.sendBeacon telemetry beacons and battery fingerprinting API on protected sites
+          try {
+            Object.defineProperty(Navigator.prototype, "sendBeacon", {
+              value: function () { return false; },
+              configurable: false,
+              writable: false
+            });
+          } catch (_) {}
+          try {
+            if ("getBattery" in Navigator.prototype) {
+              Object.defineProperty(Navigator.prototype, "getBattery", {
+                value: function () {
+                  return Promise.reject(new DOMException("Disabled by Anomah Shield", "NotAllowedError"));
+                }
+              });
+            }
+          } catch (_) {}
+
+          if (aggressiveAdBlock && cfg.cosmeticCss) {
             if (document.documentElement || document.head) {
               injectCosmeticCss(cfg.cosmeticCss);
             } else {

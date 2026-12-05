@@ -10,6 +10,7 @@ class BrowserRepository(
 ) {
     val bookmarks: Flow<List<BookmarkEntity>> = dao.observeBookmarks()
     val shortcuts: Flow<List<ShortcutEntity>> = dao.observeShortcuts()
+    val downloads: Flow<List<DownloadEntity>> = dao.observeDownloads()
     val userPreferences: Flow<UserPreferences> = preferences.preferencesFlow
 
     suspend fun ensureDefaultShortcuts() {
@@ -87,4 +88,10 @@ class BrowserRepository(
     }
 
     suspend fun removeShortcut(id: Long) = dao.deleteShortcutById(id)
+
+    suspend fun upsertDownload(download: DownloadEntity) = dao.upsertDownload(download)
+
+    suspend fun removeDownload(id: String) = dao.deleteDownloadById(id)
+
+    suspend fun clearFinishedDownloads() = dao.clearFinishedDownloads()
 }

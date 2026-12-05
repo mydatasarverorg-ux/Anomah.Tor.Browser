@@ -52,6 +52,8 @@ fun BrowserBottomBar(
     onNewIdentity: () -> Unit,
     onNewTab: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onCopyUrl: () -> Unit,
+    onSharePage: () -> Unit,
     onFindInPage: () -> Unit,
     onToggleDesktopMode: () -> Unit,
     onOpenBookmarks: () -> Unit,
@@ -195,6 +197,22 @@ fun BrowserBottomBar(
                             onClick = {
                                 menuExpanded = false
                                 onToggleBookmark()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Copy URL") },
+                            leadingIcon = { Icon(AnomahIcons.ContentCopy, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onCopyUrl()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Share Page") },
+                            leadingIcon = { Icon(AnomahIcons.Share, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onSharePage()
                             }
                         )
                         DropdownMenuItem(

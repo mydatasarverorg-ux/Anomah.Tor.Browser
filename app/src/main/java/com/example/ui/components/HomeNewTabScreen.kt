@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -56,7 +59,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -87,10 +92,27 @@ fun HomeNewTabScreen(
     onDeleteShortcut: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf("") }
+    var searchFocused by remember { mutableStateOf(false) }
     var engineMenuExpanded by remember { mutableStateOf(false) }
     var shortcutToDelete by remember { mutableStateOf<ShortcutEntity?>(null) }
+
+    val hasClipboardText = remember(searchFocused) {
+        if (!searchFocused) {
+            false
+        } else {
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val desc = cm?.primaryClipDescription
+                cm?.hasPrimaryClip() == true && (
+                    desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true ||
+                        desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) == true
+                    )
+            }.getOrDefault(false)
+        }
+    }
 
     val torReady = torState.status == TorConnectionStatus.CONNECTED
     val circuitCount = torState.primaryCircuit?.nodes?.size ?: 3
@@ -290,6 +312,9 @@ fun HomeNewTabScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("home_search_input")
+                                .onFocusChanged { focusState ->
+                                    searchFocused = focusState.isFocused
+                                }
                         )
                     }
 
@@ -335,6 +360,48 @@ fun HomeNewTabScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                    }
+                }
+            }
+
+            if (searchFocused && hasClipboardText) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    onClick = {
+                        val pasted = runCatching {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                                ?.getItemAt(0)
+                                ?.coerceToText(context)
+                                ?.toString()
+                                ?.trim()
+                        }.getOrNull()
+                        if (!pasted.isNullOrBlank()) {
+                            query = pasted
+                            focusManager.clearFocus()
+                            onSearchSubmit(pasted)
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier.testTag("home_paste_and_go")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = AnomahIcons.ContentPaste,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Paste & Go",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     }
                 }
             }

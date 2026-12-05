@@ -2,9 +2,15 @@ package com.example.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,7 +19,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -28,7 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +45,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.browser.DownloadItem
+import com.example.browser.PendingWebPrompt
 import com.example.browser.SitePermissionKind
 import com.example.tor.TorConnectionStatus
 import com.example.ui.components.AddShortcutDialog
@@ -46,15 +55,19 @@ import com.example.ui.components.BridgesConfigDialog
 import com.example.ui.components.BrowserBottomBar
 import com.example.ui.components.CircuitViewerModalSheet
 import com.example.ui.components.ConnectionGateCard
+import com.example.ui.components.ContextMenuSheet
 import com.example.ui.components.DownloadsModalSheet
 import com.example.ui.components.FindInPageBar
 import com.example.ui.components.GeckoWebViewContainer
 import com.example.ui.components.HomeNewTabScreen
 import com.example.ui.components.OmniboxTopBar
+import com.example.ui.components.PageInfoModalSheet
 import com.example.ui.components.SettingsModalSheet
 import com.example.ui.components.ShieldPanelModalSheet
+import com.example.ui.components.TabLoadErrorOverlay
 import com.example.ui.components.TabsModalSheet
 import com.example.ui.components.WallpaperBackground
+import com.example.ui.components.WebPromptHost
 import com.example.ui.theme.AnomahTorTheme
 
 @Composable
@@ -71,6 +84,10 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
     val findInPage by viewModel.findInPage.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val pendingPermission by viewModel.pendingPermission.collectAsStateWithLifecycle()
+    val pendingExternalLink by viewModel.pendingExternalLink.collectAsStateWithLifecycle()
+    val pendingContextMenu by viewModel.pendingContextMenu.collectAsStateWithLifecycle()
+    val pendingWebPrompt by viewModel.pendingWebPrompt.collectAsStateWithLifecycle()
+    val pendingShareRequest by viewModel.pendingShareRequest.collectAsStateWithLifecycle()
     val showNewIdConfirm by viewModel.showNewIdentityConfirm.collectAsStateWithLifecycle()
     val showClearDataConfirm by viewModel.showClearDataConfirm.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
@@ -102,6 +119,29 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
             viewModel.resolvePendingPermission(allGranted)
         }
     )
+
+    // Zero-permission SAF launchers for <input type="file">
+    var activeFilePrompt by remember { mutableStateOf<PendingWebPrompt.FilePicker?>(null) }
+    val singleFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            activeFilePrompt?.onResolve(if (uri != null) listOf(uri) else emptyList())
+            activeFilePrompt = null
+        }
+    )
+    val multiFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+        onResult = { uris ->
+            activeFilePrompt?.onResolve(uris)
+            activeFilePrompt = null
+        }
+    )
+
+    LaunchedEffect(pendingShareRequest) {
+        val req = pendingShareRequest ?: return@LaunchedEffect
+        val ok = sharePlainText(context, req.title, req.text)
+        viewModel.completeShareRequest(ok)
+    }
 
     LaunchedEffect(statusBanner) {
         val msg = statusBanner
@@ -136,6 +176,22 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
         }
     }
 
+    // Apply FLAG_SECURE to blank Recent Apps previews & prevent unauthorized screenshots
+    DisposableEffect(prefs.screenSecurityEnabled) {
+        val activity = generateSequence(view.context) { ctx ->
+            (ctx as? ContextWrapper)?.baseContext
+        }.filterIsInstance<Activity>().firstOrNull()
+        val window = activity?.window
+        if (window != null) {
+            if (prefs.screenSecurityEnabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+        onDispose { }
+    }
+
     // BackHandler for Fullscreen, Find-in-Page, Sheets, and GeckoSession navigation stack
     BackHandler(
         enabled = activeSheet != ActiveModalSheet.NONE ||
@@ -168,7 +224,7 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                             onSubmitUrlOrSearch = viewModel::openUrlOrSearch,
                             onReloadOrStop = viewModel::reloadOrStop,
                             onShieldClick = { viewModel.openSheet(ActiveModalSheet.SHIELD) },
-                            onBadgeClick = { viewModel.openSheet(ActiveModalSheet.CIRCUIT_VIEWER) }
+                            onBadgeClick = { viewModel.openSheet(ActiveModalSheet.PAGE_INFO) }
                         )
                         AnimatedVisibility(visible = findInPage.isVisible) {
                             FindInPageBar(
@@ -195,6 +251,17 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                         onNewIdentity = { viewModel.setShowNewIdentityConfirm(true) },
                         onNewTab = { viewModel.createNewTab() },
                         onToggleBookmark = viewModel::toggleBookmarkCurrentPage,
+                        onCopyUrl = {
+                            if (activeTab.url.isNotBlank()) {
+                                copyTextToClipboard(context, "URL", activeTab.url)
+                                viewModel.showStatusMessage("URL copied to clipboard")
+                            }
+                        },
+                        onSharePage = {
+                            if (activeTab.url.isNotBlank()) {
+                                sharePlainText(context, activeTab.title, activeTab.url)
+                            }
+                        },
                         onFindInPage = viewModel::showFindInPage,
                         onToggleDesktopMode = viewModel::toggleActiveTabDesktopMode,
                         onOpenBookmarks = { viewModel.openSheet(ActiveModalSheet.BOOKMARKS) },
@@ -247,11 +314,26 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                         )
                     }
                 } else {
-                    // Real Mozilla GeckoView Web Surface
-                    GeckoWebViewContainer(
-                        session = activeSession,
-                        modifier = Modifier.fillMaxWidth().fillMaxSize()
-                    )
+                    // Real Mozilla GeckoView Web Surface + Pull-to-Refresh + Custom Error Page Overlay
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        GeckoWebViewContainer(
+                            session = activeSession,
+                            isAtTop = activeTab.isScrollAtTop,
+                            isLoading = activeTab.isLoading,
+                            onRefresh = viewModel::refreshActivePage,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        activeTab.loadError?.let { err ->
+                            TabLoadErrorOverlay(
+                                error = err,
+                                onRetry = viewModel::retryActiveTabError,
+                                onNewCircuit = { viewModel.setShowNewIdentityConfirm(true) },
+                                onOpenBridges = { viewModel.openSheet(ActiveModalSheet.BRIDGES) },
+                                onOpenPrivacySettings = { viewModel.openSheet(ActiveModalSheet.SETTINGS) },
+                                onGoHome = viewModel::goHome
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -275,6 +357,16 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
             )
             ActiveModalSheet.DOWNLOADS -> DownloadsModalSheet(
                 downloads = downloads,
+                onOpenDownload = { item ->
+                    openDownloadItem(context, item, viewModel::showStatusMessage)
+                },
+                onShareDownload = { item ->
+                    shareDownloadItem(context, item, viewModel::showStatusMessage)
+                },
+                onCancelDownload = viewModel::cancelDownload,
+                onRetryDownload = viewModel::retryDownload,
+                onDeleteDownload = viewModel::deleteDownload,
+                onClearFinishedDownloads = viewModel::clearFinishedDownloads,
                 onDismiss = viewModel::closeSheet
             )
             ActiveModalSheet.CIRCUIT_VIEWER -> CircuitViewerModalSheet(
@@ -307,6 +399,8 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                 onToggleHttpsOnly = viewModel::setHttpsOnly,
                 onToggleResistFingerprinting = viewModel::setResistFingerprinting,
                 onToggleWebRtcLock = viewModel::setWebRtcLock,
+                onToggleScreenSecurity = viewModel::setScreenSecurity,
+                onClearWhitelistedSites = viewModel::clearWhitelistedSites,
                 onRequestClearSessionData = { viewModel.setShowClearDataConfirm(true) },
                 onSelectSearchEngine = viewModel::setSearchEngine,
                 onSelectThemeMode = viewModel::setThemeMode,
@@ -314,15 +408,41 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                 onToggleShowShortcutsOnHome = viewModel::setShowShortcutsOnHome,
                 onToggleDesktopDefault = viewModel::setDesktopModeDefault,
                 onToggleBackgroundMedia = viewModel::setBackgroundMedia,
+                onToggleForceDarkWebsites = viewModel::setForceDarkWebsites,
+                onChangePageZoom = viewModel::setPageZoomPercent,
                 onDismiss = viewModel::closeSheet
             )
-            ActiveModalSheet.SHIELD -> ShieldPanelModalSheet(
+            ActiveModalSheet.SHIELD -> {
+                val host = activeTab.securityHost.takeIf { it.isNotBlank() }
+                    ?: runCatching { Uri.parse(activeTab.url).host.orEmpty() }.getOrDefault("")
+                val isSiteWhitelisted = !activeTab.isHome && host.isNotBlank() && viewModel.isHostWhitelisted(host)
+                ShieldPanelModalSheet(
+                    tab = activeTab,
+                    shieldEnabled = prefs.trackingShieldEnabled,
+                    aggressiveAdBlock = prefs.aggressiveAdBlock,
+                    isSiteWhitelisted = isSiteWhitelisted,
+                    onToggleShield = viewModel::setTrackingShield,
+                    onToggleAggressiveAdBlock = viewModel::setAggressiveAdBlock,
+                    onToggleSiteShield = viewModel::toggleShieldForCurrentSite,
+                    onOpenPrivacySettings = { viewModel.openSheet(ActiveModalSheet.SETTINGS) },
+                    onDismiss = viewModel::closeSheet
+                )
+            }
+            ActiveModalSheet.PAGE_INFO -> PageInfoModalSheet(
                 tab = activeTab,
-                shieldEnabled = prefs.trackingShieldEnabled,
-                aggressiveAdBlock = prefs.aggressiveAdBlock,
-                onToggleShield = viewModel::setTrackingShield,
-                onToggleAggressiveAdBlock = viewModel::setAggressiveAdBlock,
-                onOpenPrivacySettings = { viewModel.openSheet(ActiveModalSheet.SETTINGS) },
+                preferences = prefs,
+                onCopyUrl = { url ->
+                    copyTextToClipboard(context, "URL", url)
+                    viewModel.showStatusMessage("URL copied to clipboard")
+                },
+                onShareUrl = { url ->
+                    sharePlainText(context, activeTab.title, url)
+                },
+                onZoomChange = viewModel::setPageZoomPercent,
+                onToggleForceDark = viewModel::setForceDarkWebsites,
+                onToggleDesktopMode = viewModel::toggleActiveTabDesktopMode,
+                onOpenCircuitViewer = { viewModel.openSheet(ActiveModalSheet.CIRCUIT_VIEWER) },
+                onOpenShield = { viewModel.openSheet(ActiveModalSheet.SHIELD) },
                 onDismiss = viewModel::closeSheet
             )
             ActiveModalSheet.BRIDGES -> BridgesConfigDialog(
@@ -337,6 +457,44 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
             )
             ActiveModalSheet.NONE -> Unit
         }
+
+        // Link & Image Long-Press Context Menu
+        pendingContextMenu?.let { menu ->
+            ContextMenuSheet(
+                menu = menu,
+                onOpenNewTab = { url -> viewModel.createNewTab(openHome = false, initialUrl = url) },
+                onCopyUrl = { url ->
+                    copyTextToClipboard(context, "URL", url)
+                    viewModel.showStatusMessage("Address copied to clipboard")
+                },
+                onShareUrl = { url ->
+                    sharePlainText(context, menu.title ?: "Link", url)
+                },
+                onDownloadUrl = { url, title ->
+                    viewModel.downloadUrlViaTor(url, title)
+                },
+                onDismiss = viewModel::dismissContextMenu
+            )
+        }
+
+        // Website Dialogs, JS Alerts, HTTP Auth, Choice Menus, Date/Time & File Upload
+        WebPromptHost(
+            prompt = pendingWebPrompt,
+            onLaunchFilePicker = { prompt ->
+                activeFilePrompt = prompt
+                val mimes = prompt.mimeTypes.toTypedArray()
+                runCatching {
+                    if (prompt.multiple) {
+                        multiFileLauncher.launch(mimes)
+                    } else {
+                        singleFileLauncher.launch(mimes)
+                    }
+                }.onFailure {
+                    activeFilePrompt = null
+                    prompt.onResolve(emptyList())
+                }
+            }
+        )
 
         // New Identity Confirmation Dialog
         if (showNewIdConfirm) {
@@ -419,5 +577,135 @@ fun AnomahBrowserApp(viewModel: BrowserViewModel) {
                 }
             )
         }
+
+        // External App / IP Leak Guard Dialog
+        pendingExternalLink?.let { ext ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissExternalLink,
+                title = { Text("Open External App?") },
+                text = {
+                    Text(
+                        "This ${ext.schemeLabel} link opens another Android app outside Anomah Tor. " +
+                            "External apps bypass the Tor network and can expose your real IP address.\n\n${ext.uri}"
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val opened = runCatching {
+                                val launchIntent = if (ext.uri.startsWith("intent:", ignoreCase = true)) {
+                                    Intent.parseUri(ext.uri, Intent.URI_INTENT_SCHEME).apply {
+                                        addCategory(Intent.CATEGORY_BROWSABLE)
+                                        component = null
+                                        selector = null
+                                    }
+                                } else {
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(ext.uri)).apply {
+                                        addCategory(Intent.CATEGORY_BROWSABLE)
+                                    }
+                                }
+                                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(launchIntent)
+                                true
+                            }.getOrDefault(false)
+                            if (opened) {
+                                viewModel.notifyExternalLinkHandled("Opened outside Tor")
+                            } else {
+                                viewModel.notifyExternalLinkHandled("No installed app can open ${ext.schemeLabel}")
+                            }
+                        }
+                    ) {
+                        Text("Open Anyway")
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.foundation.layout.Row {
+                        TextButton(
+                            onClick = {
+                                copyTextToClipboard(context, "Link", ext.uri)
+                                viewModel.notifyExternalLinkHandled("Link copied safely")
+                            }
+                        ) {
+                            Text("Copy")
+                        }
+                        TextButton(onClick = viewModel::dismissExternalLink) {
+                            Text("Cancel")
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+private fun copyTextToClipboard(context: Context, label: String, text: String) {
+    runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+}
+
+private fun sharePlainText(context: Context, title: String, text: String): Boolean {
+    return runCatching {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            if (title.isNotBlank()) {
+                putExtra(Intent.EXTRA_SUBJECT, title)
+            }
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        val chooser = Intent.createChooser(sendIntent, title.ifBlank { "Share via" }).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        true
+    }.getOrDefault(false)
+}
+
+private fun openDownloadItem(
+    context: Context,
+    item: DownloadItem,
+    onMessage: (String) -> Unit
+) {
+    val uri = item.savedUri ?: run {
+        onMessage("Downloaded file location unavailable")
+        return
+    }
+    val opened = runCatching {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, item.mimeType.ifBlank { "*/*" })
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+    if (!opened) {
+        onMessage("No app available to open ${item.fileName}")
+    }
+}
+
+private fun shareDownloadItem(
+    context: Context,
+    item: DownloadItem,
+    onMessage: (String) -> Unit
+) {
+    val uri = item.savedUri ?: run {
+        onMessage("Downloaded file location unavailable")
+        return
+    }
+    val shared = runCatching {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = item.mimeType.ifBlank { "*/*" }
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "Share ${item.fileName}").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+        true
+    }.getOrDefault(false)
+    if (!shared) {
+        onMessage("Unable to share ${item.fileName}")
     }
 }

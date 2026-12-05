@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AnomahDatabase
 import com.example.data.local.BrowserRepository
+import com.example.data.local.DownloadEntity
 import com.example.data.prefs.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -49,7 +50,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `room repository persists bookmarks and default shortcuts`() = runTest {
+    fun `room repository persists bookmarks, shortcuts, and downloads`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AnomahDatabase::class.java)
             .allowMainThreadQueries()
@@ -64,6 +65,26 @@ class ExampleRobolectricTest {
         val bookmarks = repo.bookmarks.first()
         assertEquals(1, bookmarks.size)
         assertEquals("Tor Check", bookmarks.first().title)
+
+        repo.upsertDownload(
+            DownloadEntity(
+                id = "dl-1",
+                fileName = "report.pdf",
+                url = "https://check.torproject.org/report.pdf",
+                mimeType = "application/pdf",
+                bytesDownloaded = 1024L,
+                totalBytes = 2048L,
+                status = "COMPLETED",
+                savedUri = "content://downloads/1",
+                errorMessage = null
+            )
+        )
+        val downloads = repo.downloads.first()
+        assertEquals(1, downloads.size)
+        assertEquals("report.pdf", downloads.first().fileName)
+
+        repo.removeDownload("dl-1")
+        assertTrue(repo.downloads.first().isEmpty())
 
         db.close()
     }

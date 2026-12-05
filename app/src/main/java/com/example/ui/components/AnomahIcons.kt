@@ -594,4 +594,203 @@ object AnomahIcons {
             }
         }
     }
+
+    val ContentCopy: ImageVector by lazy {
+        materialIcon(name = "AnomahContentCopy") {
+            materialPath {
+                moveTo(16.0f, 1.0f)
+                horizontalLineTo(4.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(14.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineTo(3.0f)
+                horizontalLineToRelative(12.0f)
+                verticalLineTo(1.0f)
+                close()
+                moveTo(19.0f, 5.0f)
+                horizontalLineTo(8.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(11.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(7.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(19.0f, 21.0f)
+                horizontalLineTo(8.0f)
+                verticalLineTo(7.0f)
+                horizontalLineToRelative(11.0f)
+                verticalLineToRelative(14.0f)
+                close()
+            }
+        }
+    }
+
+    val ContentPaste: ImageVector by lazy {
+        materialIcon(name = "AnomahContentPaste") {
+            materialPath {
+                moveTo(19.0f, 2.0f)
+                horizontalLineToRelative(-4.18f)
+                curveTo(14.4f, 0.84f, 13.3f, 0.0f, 12.0f, 0.0f)
+                curveToRelative(-1.3f, 0.0f, -2.4f, 0.84f, -2.82f, 2.0f)
+                horizontalLineTo(5.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(16.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(12.0f, 2.0f)
+                curveToRelative(0.55f, 0.0f, 1.0f, 0.45f, 1.0f, 1.0f)
+                reflectiveCurveToRelative(-0.45f, 1.0f, -1.0f, 1.0f)
+                reflectiveCurveToRelative(-1.0f, -0.45f, -1.0f, -1.0f)
+                reflectiveCurveToRelative(0.45f, -1.0f, 1.0f, -1.0f)
+                close()
+                moveTo(19.0f, 20.0f)
+                horizontalLineTo(5.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineToRelative(3.0f)
+                horizontalLineToRelative(10.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineToRelative(16.0f)
+                close()
+            }
+        }
+    }
+
+    val Share: ImageVector by lazy {
+        materialIcon(name = "AnomahShare") {
+            materialPath {
+                moveTo(18.0f, 16.08f)
+                curveToRelative(-0.76f, 0.0f, -1.44f, 0.3f, -1.96f, 0.77f)
+                lineTo(8.91f, 12.7f)
+                curveToRelative(0.05f, -0.23f, 0.09f, -0.46f, 0.09f, -0.7f)
+                reflectiveCurveToRelative(-0.04f, -0.47f, -0.09f, -0.7f)
+                lineToRelative(7.05f, -4.11f)
+                curveToRelative(0.54f, 0.5f, 1.25f, 0.81f, 2.04f, 0.81f)
+                curveToRelative(1.66f, 0.0f, 3.0f, -1.34f, 3.0f, -3.0f)
+                reflectiveCurveToRelative(-1.34f, -3.0f, -3.0f, -3.0f)
+                reflectiveCurveToRelative(-3.0f, 1.34f, -3.0f, 3.0f)
+                curveToRelative(0.0f, 0.24f, 0.04f, 0.47f, 0.09f, 0.7f)
+                lineTo(8.04f, 9.81f)
+                curveTo(7.5f, 9.31f, 6.79f, 9.0f, 6.0f, 9.0f)
+                curveToRelative(-1.66f, 0.0f, -3.0f, 1.34f, -3.0f, 3.0f)
+                reflectiveCurveToRelative(1.34f, 3.0f, 3.0f, 3.0f)
+                curveToRelative(0.79f, 0.0f, 1.5f, -0.31f, 2.04f, -0.81f)
+                lineToRelative(7.12f, 4.16f)
+                curveToRelative(-0.05f, 0.21f, -0.08f, 0.43f, -0.08f, 0.65f)
+                curveToRelative(0.0f, 1.61f, 1.31f, 2.92f, 2.92f, 2.92f)
+                curveToRelative(1.61f, 0.0f, 2.92f, -1.31f, 2.92f, -2.92f)
+                curveToRelative(0.0f, -1.61f, -1.31f, -2.92f, -2.92f, -2.92f)
+                close()
+            }
+        }
+    }
+
+    val DarkMode: ImageVector by lazy {
+        materialIcon(name = "AnomahDarkMode") {
+            materialPath {
+                moveTo(12.0f, 3.0f)
+                curveToRelative(-4.97f, 0.0f, -9.0f, 4.03f, -9.0f, 9.0f)
+                reflectiveCurveToRelative(4.03f, 9.0f, 9.0f, 9.0f)
+                reflectiveCurveToRelative(9.0f, -4.03f, 9.0f, -9.0f)
+                curveToRelative(0.0f, -0.46f, -0.04f, -0.92f, -0.1f, -1.36f)
+                curveToRelative(-0.98f, 1.37f, -2.58f, 2.26f, -4.4f, 2.26f)
+                curveToRelative(-2.98f, 0.0f, -5.4f, -2.42f, -5.4f, -5.4f)
+                curveToRelative(0.0f, -1.81f, 0.89f, -3.42f, 2.26f, -4.4f)
+                curveTo(12.92f, 3.04f, 12.46f, 3.0f, 12.0f, 3.0f)
+                close()
+            }
+        }
+    }
+
+    val FormatSize: ImageVector by lazy {
+        materialIcon(name = "AnomahFormatSize") {
+            materialPath {
+                moveTo(9.0f, 4.0f)
+                verticalLineToRelative(3.0f)
+                horizontalLineToRelative(5.0f)
+                verticalLineToRelative(12.0f)
+                horizontalLineToRelative(3.0f)
+                verticalLineTo(7.0f)
+                horizontalLineToRelative(5.0f)
+                verticalLineTo(4.0f)
+                horizontalLineTo(9.0f)
+                close()
+                moveTo(3.0f, 12.0f)
+                horizontalLineToRelative(3.0f)
+                verticalLineToRelative(7.0f)
+                horizontalLineToRelative(3.0f)
+                verticalLineToRelative(-7.0f)
+                horizontalLineToRelative(3.0f)
+                verticalLineTo(9.0f)
+                horizontalLineTo(3.0f)
+                verticalLineToRelative(3.0f)
+                close()
+            }
+        }
+    }
+
+    val OpenInNew: ImageVector by lazy {
+        materialIcon(name = "AnomahOpenInNew") {
+            materialPath {
+                moveTo(19.0f, 19.0f)
+                horizontalLineTo(5.0f)
+                verticalLineTo(5.0f)
+                horizontalLineToRelative(7.0f)
+                verticalLineTo(3.0f)
+                horizontalLineTo(5.0f)
+                curveToRelative(-1.11f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0.0f, 1.1f, 0.89f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineToRelative(-7.0f)
+                horizontalLineToRelative(-2.0f)
+                verticalLineToRelative(7.0f)
+                close()
+                moveTo(14.0f, 3.0f)
+                verticalLineToRelative(2.0f)
+                horizontalLineToRelative(3.59f)
+                lineToRelative(-9.83f, 9.83f)
+                lineToRelative(1.41f, 1.41f)
+                lineTo(19.0f, 6.41f)
+                verticalLineTo(10.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineTo(3.0f)
+                horizontalLineToRelative(-7.0f)
+                close()
+            }
+        }
+    }
+
+    val FolderOpen: ImageVector by lazy {
+        materialIcon(name = "AnomahFolderOpen") {
+            materialPath {
+                moveTo(20.0f, 6.0f)
+                horizontalLineToRelative(-8.0f)
+                lineToRelative(-2.0f, -2.0f)
+                horizontalLineTo(4.0f)
+                curveToRelative(-1.1f, 0.0f, -1.99f, 0.9f, -1.99f, 2.0f)
+                lineTo(2.0f, 18.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(16.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(8.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(20.0f, 18.0f)
+                horizontalLineTo(4.0f)
+                verticalLineTo(8.0f)
+                horizontalLineToRelative(16.0f)
+                verticalLineToRelative(10.0f)
+                close()
+            }
+        }
+    }
 }

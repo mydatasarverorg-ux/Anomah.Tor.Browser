@@ -37,4 +37,16 @@ interface AnomahDao {
 
     @Query("SELECT COUNT(*) FROM shortcuts")
     suspend fun getShortcutCount(): Int
+
+    @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
+    fun observeDownloads(): Flow<List<DownloadEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertDownload(download: DownloadEntity)
+
+    @Query("DELETE FROM downloads WHERE id = :id")
+    suspend fun deleteDownloadById(id: String)
+
+    @Query("DELETE FROM downloads WHERE status != 'IN_PROGRESS'")
+    suspend fun clearFinishedDownloads()
 }

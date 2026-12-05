@@ -5,7 +5,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -30,6 +32,10 @@ class UserPreferencesRepository(private val context: Context) {
         val AUTO_CONNECT_TOR = booleanPreferencesKey("auto_connect_tor")
         val SHOW_SHORTCUTS_ON_HOME = booleanPreferencesKey("show_shortcuts_on_home")
         val AGGRESSIVE_AD_BLOCK = booleanPreferencesKey("aggressive_ad_block")
+        val SCREEN_SECURITY = booleanPreferencesKey("screen_security")
+        val SHIELD_DISABLED_HOSTS = stringSetPreferencesKey("shield_disabled_hosts")
+        val FORCE_DARK_WEBSITES = booleanPreferencesKey("force_dark_websites")
+        val PAGE_ZOOM_PERCENT = intPreferencesKey("page_zoom_percent")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.anomahDataStore.data.map { prefs ->
@@ -53,7 +59,11 @@ class UserPreferencesRepository(private val context: Context) {
             backgroundMediaEnabled = prefs[Keys.BACKGROUND_MEDIA] ?: true,
             autoConnectTor = prefs[Keys.AUTO_CONNECT_TOR] ?: true,
             showShortcutsOnHome = prefs[Keys.SHOW_SHORTCUTS_ON_HOME] ?: true,
-            aggressiveAdBlock = prefs[Keys.AGGRESSIVE_AD_BLOCK] ?: true
+            aggressiveAdBlock = prefs[Keys.AGGRESSIVE_AD_BLOCK] ?: true,
+            screenSecurityEnabled = prefs[Keys.SCREEN_SECURITY] ?: true,
+            shieldDisabledHosts = prefs[Keys.SHIELD_DISABLED_HOSTS] ?: emptySet(),
+            forceDarkWebsites = prefs[Keys.FORCE_DARK_WEBSITES] ?: false,
+            pageZoomPercent = (prefs[Keys.PAGE_ZOOM_PERCENT] ?: 100).coerceIn(70, 175)
         )
     }
 
@@ -114,5 +124,44 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setAggressiveAdBlock(enabled: Boolean) {
         context.anomahDataStore.edit { it[Keys.AGGRESSIVE_AD_BLOCK] = enabled }
+    }
+
+    suspend fun setScreenSecurity(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.SCREEN_SECURITY] = enabled }
+    }
+
+    suspend fun setForceDarkWebsites(enabled: Boolean) {
+        context.anomahDataStore.edit { it[Keys.FORCE_DARK_WEBSITES] = enabled }
+    }
+
+    suspend fun setPageZoomPercent(percent: Int) {
+        context.anomahDataStore.edit { it[Keys.PAGE_ZOOM_PERCENT] = percent.coerceIn(70, 175) }
+    }
+
+    suspend fun toggleShieldDisabledHost(rawHost: String): Boolean {
+        val normalized = normalizeHost(rawHost)
+        if (normalized.isEmpty()) return false
+        var nowWhitelisted = false
+        context.anomahDataStore.edit { prefs ->
+            val current = prefs[Keys.SHIELD_DISABLED_HOSTS] ?: emptySet()
+            if (current.contains(normalized)) {
+                prefs[Keys.SHIELD_DISABLED_HOSTS] = current - normalized
+                nowWhitelisted = false
+            } else {
+                prefs[Keys.SHIELD_DISABLED_HOSTS] = current + normalized
+                nowWhitelisted = true
+            }
+        }
+        return nowWhitelisted
+    }
+
+    suspend fun clearShieldDisabledHosts() {
+        context.anomahDataStore.edit { it[Keys.SHIELD_DISABLED_HOSTS] = emptySet() }
+    }
+
+    companion object {
+        fun normalizeHost(rawHost: String): String {
+            return rawHost.trim().lowercase().removePrefix("www.")
+        }
     }
 }

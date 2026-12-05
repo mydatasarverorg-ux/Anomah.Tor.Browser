@@ -87,6 +87,8 @@ fun SettingsModalSheet(
     onToggleHttpsOnly: (Boolean) -> Unit,
     onToggleResistFingerprinting: (Boolean) -> Unit,
     onToggleWebRtcLock: (Boolean) -> Unit,
+    onToggleScreenSecurity: (Boolean) -> Unit,
+    onClearWhitelistedSites: () -> Unit,
     onRequestClearSessionData: () -> Unit,
     onSelectSearchEngine: (SearchEngine) -> Unit,
     onSelectThemeMode: (AppThemeMode) -> Unit,
@@ -94,6 +96,8 @@ fun SettingsModalSheet(
     onToggleShowShortcutsOnHome: (Boolean) -> Unit,
     onToggleDesktopDefault: (Boolean) -> Unit,
     onToggleBackgroundMedia: (Boolean) -> Unit,
+    onToggleForceDarkWebsites: (Boolean) -> Unit,
+    onChangePageZoom: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -382,11 +386,30 @@ fun SettingsModalSheet(
                                         onCheckedChange = onToggleWebRtcLock,
                                         tag = "settings_webrtc_lock"
                                     )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    SettingsSwitchRow(
+                                        icon = Icons.Rounded.Lock,
+                                        title = "Screenshot & Recents Lock",
+                                        subtitle = "Hide preview in Recent Apps and block screenshots (FLAG_SECURE)",
+                                        checked = preferences.screenSecurityEnabled,
+                                        onCheckedChange = onToggleScreenSecurity,
+                                        tag = "settings_screen_security"
+                                    )
                                 }
                             }
 
                             item {
-                                SettingsSectionCard(title = "SESSION DATA") {
+                                SettingsSectionCard(title = "SESSION DATA & EXCEPTIONS") {
+                                    if (preferences.shieldDisabledHosts.isNotEmpty()) {
+                                        SettingsCategoryRow(
+                                            icon = AnomahIcons.Shield,
+                                            title = "Reset Whitelisted Sites (${preferences.shieldDisabledHosts.size})",
+                                            subtitle = "Re-enable Anomah Shield on all paused websites",
+                                            onClick = onClearWhitelistedSites,
+                                            tag = "settings_clear_whitelist"
+                                        )
+                                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    }
                                     SettingsCategoryRow(
                                         icon = AnomahIcons.DeleteSweep,
                                         title = "Clear Session Data",
@@ -417,7 +440,55 @@ fun SettingsModalSheet(
                             }
 
                             item {
-                                SettingsSectionCard(title = "VIEWPORT & MEDIA") {
+                                SettingsSectionCard(title = "VIEWPORT, DISPLAY & MEDIA") {
+                                    SettingsSwitchRow(
+                                        icon = AnomahIcons.DarkMode,
+                                        title = "Force Dark Mode for Websites",
+                                        subtitle = "Automatically darken bright light-themed websites",
+                                        checked = preferences.forceDarkWebsites,
+                                        onCheckedChange = onToggleForceDarkWebsites,
+                                        tag = "settings_force_dark_websites"
+                                    )
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                                            .testTag("settings_text_zoom"),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = AnomahIcons.FormatSize,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("Default Text Size", style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                text = "Adjust webpage font scale (${preferences.pageZoomPercent}%)",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        androidx.compose.material3.OutlinedButton(
+                                            onClick = { onChangePageZoom((preferences.pageZoomPercent - 10).coerceAtLeast(70)) },
+                                            enabled = preferences.pageZoomPercent > 70,
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Text("-")
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        androidx.compose.material3.OutlinedButton(
+                                            onClick = { onChangePageZoom((preferences.pageZoomPercent + 10).coerceAtMost(175)) },
+                                            enabled = preferences.pageZoomPercent < 175,
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Text("+")
+                                        }
+                                    }
+                                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                                     SettingsSwitchRow(
                                         icon = AnomahIcons.DesktopWindows,
                                         title = "Desktop Site by Default",

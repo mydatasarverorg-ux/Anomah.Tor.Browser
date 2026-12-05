@@ -79,5 +79,9 @@ data class UserPreferences(
     val backgroundMediaEnabled: Boolean = true,
     val autoConnectTor: Boolean = true,
     val showShortcutsOnHome: Boolean = true,
-    val aggressiveAdBlock: Boolean = true
+    val aggressiveAdBlock: Boolean = true,
+    val screenSecurityEnabled: Boolean = true,
+    val shieldDisabledHosts: Set<String> = emptySet(),
+    val forceDarkWebsites: Boolean = false,
+    val pageZoomPercent: Int = 100
 )

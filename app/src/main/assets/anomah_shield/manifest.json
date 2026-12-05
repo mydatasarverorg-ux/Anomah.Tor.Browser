@@ -11,6 +11,7 @@
   "permissions": [
     "webRequest",
     "webRequestBlocking",
+    "proxy",
     "nativeMessaging",
     "geckoViewAddons",
     "<all_urls>"

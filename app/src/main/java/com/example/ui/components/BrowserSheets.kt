@@ -288,6 +288,12 @@ fun BookmarksModalSheet(
 @Composable
 fun DownloadsModalSheet(
     downloads: List<DownloadItem>,
+    onOpenDownload: (DownloadItem) -> Unit,
+    onShareDownload: (DownloadItem) -> Unit,
+    onCancelDownload: (String) -> Unit,
+    onRetryDownload: (String) -> Unit,
+    onDeleteDownload: (String) -> Unit,
+    onClearFinishedDownloads: () -> Unit,
     onDismiss: () -> Unit
 ) {
     ModalBottomSheet(
@@ -300,15 +306,28 @@ fun DownloadsModalSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
-            Text(
-                text = "Tor-Proxied Downloads",
-                style = MaterialTheme.typography.titleLarge
-            )
-            Text(
-                text = "Files are downloaded through Tor SOCKS5 without leaking your IP.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tor-Proxied Downloads",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Text(
+                        text = "Files are downloaded through Tor SOCKS5 without leaking your IP.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (downloads.any { it.status != DownloadStatus.IN_PROGRESS }) {
+                    TextButton(onClick = onClearFinishedDownloads) {
+                        Text("Clear")
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -326,12 +345,12 @@ fun DownloadsModalSheet(
                         modifier = Modifier.size(40.dp)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("No active downloads", style = MaterialTheme.typography.titleMedium)
+                    Text("No downloads yet", style = MaterialTheme.typography.titleMedium)
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.heightIn(max = 400.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(downloads, key = { it.id }) { dl ->
                         Surface(
@@ -339,38 +358,123 @@ fun DownloadsModalSheet(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = AnomahIcons.Download,
-                                    contentDescription = null,
-                                    tint = when (dl.status) {
-                                        DownloadStatus.COMPLETED -> StatusConnected
-                                        DownloadStatus.IN_PROGRESS -> MaterialTheme.colorScheme.primary
-                                        DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = AnomahIcons.Download,
+                                        contentDescription = null,
+                                        tint = when (dl.status) {
+                                            DownloadStatus.COMPLETED -> StatusConnected
+                                            DownloadStatus.IN_PROGRESS -> MaterialTheme.colorScheme.primary
+                                            DownloadStatus.FAILED, DownloadStatus.CANCELLED -> MaterialTheme.colorScheme.error
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = dl.fileName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val sizeText = when (dl.status) {
+                                            DownloadStatus.IN_PROGRESS -> {
+                                                if (dl.totalBytes > 0L) {
+                                                    val pct = ((dl.bytesDownloaded * 100) / dl.totalBytes).coerceIn(0, 100)
+                                                    "${formatBytes(dl.bytesDownloaded)} / ${formatBytes(dl.totalBytes)} ($pct%)"
+                                                } else {
+                                                    "${formatBytes(dl.bytesDownloaded)} downloaded..."
+                                                }
+                                            }
+                                            DownloadStatus.COMPLETED -> "${formatBytes(dl.bytesDownloaded)} • Saved to AnomahTor"
+                                            DownloadStatus.FAILED -> dl.errorMessage ?: "Download failed"
+                                            DownloadStatus.CANCELLED -> "Download cancelled"
+                                        }
+                                        Text(
+                                            text = sizeText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = dl.fileName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = when (dl.status) {
-                                            DownloadStatus.IN_PROGRESS -> "Downloading over Tor..."
-                                            DownloadStatus.COMPLETED -> "Saved to Downloads/AnomahTor"
-                                            DownloadStatus.FAILED -> dl.errorMessage ?: "Failed"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    if (dl.status != DownloadStatus.IN_PROGRESS) {
+                                        IconButton(
+                                            onClick = { onDeleteDownload(dl.id) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = "Remove download")
+                                        }
+                                    }
+                                }
+
+                                if (dl.status == DownloadStatus.IN_PROGRESS) {
+                                    if (dl.totalBytes > 0L) {
+                                        androidx.compose.material3.LinearProgressIndicator(
+                                            progress = { (dl.bytesDownloaded.toFloat() / dl.totalBytes.toFloat()).coerceIn(0.02f, 1f) },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    } else {
+                                        androidx.compose.material3.LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(onClick = { onCancelDownload(dl.id) }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Cancel")
+                                        }
+                                    }
+                                } else if (dl.status == DownloadStatus.COMPLETED && dl.savedUri != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { onOpenDownload(dl) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(AnomahIcons.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Open")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onShareDownload(dl) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(AnomahIcons.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Share")
+                                        }
+                                    }
+                                } else if (dl.status == DownloadStatus.FAILED || dl.status == DownloadStatus.CANCELLED) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { onRetryDownload(dl.id) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Retry")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -379,6 +483,16 @@ fun DownloadsModalSheet(
             }
         }
     }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 KB"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(java.util.Locale.US, "%.0f KB", kb.coerceAtLeast(1.0))
+    val mb = kb / 1024.0
+    if (mb < 1024.0) return String.format(java.util.Locale.US, "%.1f MB", mb)
+    val gb = mb / 1024.0
+    return String.format(java.util.Locale.US, "%.2f GB", gb)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -674,8 +788,10 @@ fun ShieldPanelModalSheet(
     tab: BrowserTabState,
     shieldEnabled: Boolean,
     aggressiveAdBlock: Boolean,
+    isSiteWhitelisted: Boolean,
     onToggleShield: (Boolean) -> Unit,
     onToggleAggressiveAdBlock: (Boolean) -> Unit,
+    onToggleSiteShield: () -> Unit,
     onOpenPrivacySettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -686,6 +802,7 @@ fun ShieldPanelModalSheet(
             else -> runCatching { android.net.Uri.parse(tab.url).host }.getOrNull() ?: "Current Page"
         }
     }
+    val effectiveShieldForTab = shieldEnabled && (tab.isHome || !isSiteWhitelisted)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -711,7 +828,7 @@ fun ShieldPanelModalSheet(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = if (shieldEnabled) {
+                        color = if (effectiveShieldForTab) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
                             MaterialTheme.colorScheme.surfaceVariant
@@ -722,7 +839,7 @@ fun ShieldPanelModalSheet(
                             Icon(
                                 imageVector = AnomahIcons.Shield,
                                 contentDescription = null,
-                                tint = if (shieldEnabled) {
+                                tint = if (effectiveShieldForTab) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -748,19 +865,65 @@ fun ShieldPanelModalSheet(
 
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (shieldEnabled) {
+                    color = if (effectiveShieldForTab) {
                         StatusConnected.copy(alpha = 0.16f)
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant
                     }
                 ) {
                     Text(
-                        text = "${tab.blockedTrackersCount} blocked",
+                        text = if (!tab.isHome && isSiteWhitelisted) {
+                            "Paused here"
+                        } else {
+                            "${tab.blockedTrackersCount} blocked"
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (shieldEnabled) StatusConnected else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (effectiveShieldForTab) StatusConnected else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
+                }
+            }
+
+            if (!tab.isHome && hostLabel.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable(enabled = shieldEnabled) { onToggleSiteShield() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .testTag("shield_panel_site_toggle"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Shield for $hostLabel",
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isSiteWhitelisted) {
+                                    "Paused for this site — tap to re-enable"
+                                } else {
+                                    "Turn off only if this site fails to load properly"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = shieldEnabled && !isSiteWhitelisted,
+                            onCheckedChange = { onToggleSiteShield() },
+                            enabled = shieldEnabled
+                        )
+                    }
                 }
             }
 

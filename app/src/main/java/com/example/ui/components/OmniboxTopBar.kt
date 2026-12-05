@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -8,12 +11,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
@@ -62,10 +68,26 @@ fun OmniboxTopBar(
     onBadgeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     var isFocused by remember { mutableStateOf(false) }
     var textValue by remember(tab.id, tab.url, tab.isHome) {
         mutableStateOf(if (tab.isHome) "" else tab.url)
+    }
+
+    val hasClipboardText = remember(isFocused) {
+        if (!isFocused) {
+            false
+        } else {
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val desc = cm?.primaryClipDescription
+                cm?.hasPrimaryClip() == true && (
+                    desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true ||
+                        desc?.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML) == true
+                    )
+            }.getOrDefault(false)
+        }
     }
 
     LaunchedEffect(tab.url, tab.isHome, isFocused) {
@@ -106,7 +128,7 @@ fun OmniboxTopBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // .onion / HTTPS padlock badge
+                        // .onion / HTTPS padlock badge -> opens Page Info card
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
@@ -127,7 +149,7 @@ fun OmniboxTopBar(
                                     ) {
                                         Icon(
                                             imageVector = AnomahIcons.Hub,
-                                            contentDescription = "Onion Service",
+                                            contentDescription = "Onion Service Page Info",
                                             tint = StatusOnion,
                                             modifier = Modifier.size(14.dp)
                                         )
@@ -149,7 +171,7 @@ fun OmniboxTopBar(
                                 tab.isSecure -> {
                                     Icon(
                                         imageVector = Icons.Rounded.Lock,
-                                        contentDescription = "HTTPS Encrypted",
+                                        contentDescription = "HTTPS Encrypted Page Info",
                                         tint = StatusConnected,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -157,7 +179,7 @@ fun OmniboxTopBar(
                                 else -> {
                                     Icon(
                                         imageVector = AnomahIcons.LockOpen,
-                                        contentDescription = "Unencrypted HTTP",
+                                        contentDescription = "Unencrypted HTTP Page Info",
                                         tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -267,6 +289,53 @@ fun OmniboxTopBar(
                             contentDescription = if (tab.isLoading) "Stop loading" else "Reload page",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = isFocused && hasClipboardText) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            val pasted = runCatching {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)
+                                    ?.coerceToText(context)
+                                    ?.toString()
+                                    ?.trim()
+                            }.getOrNull()
+                            if (!pasted.isNullOrBlank()) {
+                                textValue = pasted
+                                focusManager.clearFocus()
+                                onSubmitUrlOrSearch(pasted)
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                        modifier = Modifier.testTag("omnibox_paste_and_go")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = AnomahIcons.ContentPaste,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Paste & Go",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
             }
